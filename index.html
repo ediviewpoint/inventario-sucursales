@@ -209,6 +209,7 @@ dialog .ft button{flex:1 1 auto;min-height:50px}
     <button id="camBtn" class="pri"><svg class="i"><use href="#i-cam"/></svg>Cámara</button>
     <button id="findBtn"><svg class="i"><use href="#i-search"/></svg>Buscar</button>
   </div>
+  <button id="ocrBtn" class="bigx" style="margin-top:8px;min-height:54px;font-size:16px"><svg class="i"><use href="#i-tag"/></svg>Leer serie con foto (sin código de barras)</button>
   <button class="link" id="kbBtn"></button>
   <h2 class="sect">Últimos registros</h2>
   <div class="card" style="padding:4px 12px"><ul class="list" id="recent"></ul></div>
@@ -262,9 +263,10 @@ dialog .ft button{flex:1 1 auto;min-height:50px}
     <p class="mut">Hoja principal INGRESO_GEMGLOO: una línea por producto con cantidad, P/U, total y series, lista para pasar al Ingreso de Productos. Más hojas de detalle, costos y auditoría.</p>
   </div>
   <div class="card">
-    <b>Copia de seguridad</b>
-    <p class="mut">Guarda todo en un archivo al final del día, o pásalo a otro celular.</p>
-    <div class="row"><button id="bakBtn">Guardar copia</button><button id="bakInBtn">Restaurar copia</button><input type="file" id="bakIn" accept=".json" hidden></div>
+    <b>Varios celulares contando</b>
+    <p class="mut">Cada celular cuenta su parte. Al final, cada uno toca <b>Enviar mi conteo</b> (por WhatsApp, Drive o cable) y en un solo celular tocas <b>Unir conteo de otro celular</b>. Las series repetidas entre celulares no se suman y quedan anotadas en el Excel.</p>
+    <div class="row"><button id="bakBtn" class="pri">Enviar mi conteo</button><button id="bakInBtn">Unir conteo de otro celular</button><input type="file" id="bakIn" accept=".json,application/json" hidden></div>
+    <p class="mut" style="margin-bottom:0">También sirve como copia de seguridad al final del día.</p>
   </div>
   <h2 class="sect">Más opciones</h2>
   <button class="step" data-go="cos"><span class="n"><svg class="i"><use href="#i-money"/></svg></span><span class="g"><b>Costos</b><small>P/U por producto</small></span><svg class="i"><use href="#i-next"/></svg></button>
@@ -284,9 +286,10 @@ dialog .ft button{flex:1 1 auto;min-height:50px}
 <div id="cam" aria-modal="true" role="dialog">
   <video id="vid" playsinline muted></video>
   <div class="aim"></div>
-  <div class="bar"><span id="camMsg">Pon el código dentro del cuadro</span><button id="torchBtn" hidden>Linterna</button><button id="camClose" class="bad">Cerrar</button></div>
+  <div class="bar"><span id="camMsg">Pon el código dentro del cuadro</span><button id="camOcr">Leer texto</button><button id="torchBtn" hidden>Linterna</button><button id="camClose" class="bad">Cerrar</button></div>
 </div>
 <input type="file" id="photo" accept="image/*" capture="environment" hidden>
+<input type="file" id="ocrPhoto" accept="image/*" capture="environment" hidden>
 <dialog id="dlg"><div class="hd"><h3 id="dlgT"></h3></div><div class="bd" id="dlgB"></div><div class="ft" id="dlgF"></div></dialog>
 <div id="toast" role="status"></div>
 
@@ -330,6 +333,7 @@ async function load(){
   for(const k of ['links','tmp','costos'])S[k]=await kvGet(k,{});
   S.scans=(await scanAll()).sort((a,b)=>a.ts-b.ts);
   if(!idb)for(const r of S.scans)memScans[r.id]=r;
+  if(!S.cfg.dev){S.cfg.dev=uid().slice(-5).toUpperCase();kvSet('cfg',S.cfg)}
   if(!S.sesiones.length){const s=newSes();S.cfg.ses=s.id}
   if(!ses())S.cfg.ses=S.sesiones[S.sesiones.length-1].id;
   rebuildIdx();rebuildSeries();
@@ -553,7 +557,7 @@ async function askQty(p,code){
 }
 async function addUnit(p,o){
   const z=zonaAct();if(!z){beep('bad');show2('bad','No hay zona abierta','','Abre una zona primero.');return}
-  const r={id:uid(),ses:S.cfg.ses,zona:z.id,ts:Date.now(),code:o.code||'',pk:p.k,cod:p.cod||'',nom:p.nom,marca:p.marca||'',serie:o.serie||'',cant:o.cant||1,modo:S.cfg.mode,auto:o.auto||'',user:S.cfg.user||''};
+  const r={id:uid(),ses:S.cfg.ses,zona:z.id,ts:Date.now(),code:o.code||'',pk:p.k,cod:p.cod||'',nom:p.nom,marca:p.marca||'',serie:o.serie||'',cant:o.cant||1,modo:S.cfg.mode,auto:o.auto||'',dev:S.cfg.dev||'',user:S.cfg.user||''};
   S.scans.push(r);if(r.serie)serieIdx.set(norm(r.serie),r);await scanPut(r);beep('ok');
   const tot=sesScans().filter(x=>x.pk===p.k).reduce((a,x)=>a+x.cant,0);
   show2(r.auto?'ok auto':'ok',p.nom,r.serie?'Serie '+r.serie:'+'+r.cant+' unidad'+(r.cant>1?'es':''),(r.auto==='prefijo'?'Reconocido por la serie. Si no es, toca "No era ese producto". ':r.auto==='etiqueta'?'Leído de la etiqueta. ':'')+`Llevas ${tot} de este producto · ${z.nombre} · ${fmtT(r.ts)}`);
@@ -567,7 +571,14 @@ $('fixLastBtn').onclick=async()=>{const r=lastMine();if(!r){toast('No hay regist
 
 /* ---------- cámara ---------- */
 let stream=null,camLoop=null,zx=null;
+function loadScript(src){return new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=rej;document.head.appendChild(s)})}
+let bdp=null;
 async function getDetector(){
+  /* lector principal: ZXing-C++ en WebAssembly (lee códigos chicos, gastados y varios a la vez) */
+  try{
+    if(!bdp){if(!window.BDPony)await loadScript('bd.min.js');BDPony.prepareZXingModule({overrides:{locateFile:(f,pre)=>f.endsWith('.wasm')?new URL('zxing_reader.wasm',location.href).href:pre+f},fireImmediately:true});const fm=await BDPony.BarcodeDetector.getSupportedFormats();const d=new BDPony.BarcodeDetector({formats:fm});const c=document.createElement('canvas');c.width=c.height=16;await d.detect(c);bdp=d}
+    return async src=>(await bdp.detect(src)).map(b=>b.rawValue);
+  }catch(e){bdp=null}
   if('BarcodeDetector' in window){try{const f=await BarcodeDetector.getSupportedFormats();const d=new BarcodeDetector(f.length?{formats:f}:undefined);return async src=>(await d.detect(src)).map(b=>b.rawValue)}catch(e){}}
   if(!zx){await new Promise((res,rej)=>{const s=document.createElement('script');s.src='zxing.min.js';s.onload=res;s.onerror=()=>{const t=document.createElement('script');t.src='https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js';t.onload=res;t.onerror=rej;document.head.appendChild(t)};document.head.appendChild(s)});const Z=window.ZXing;const hints=new Map();hints.set(Z.DecodeHintType.TRY_HARDER,true);zx={Z,reader:new Z.MultiFormatReader()};zx.reader.setHints(hints)}
   return async src=>{const c=document.createElement('canvas');const w=src.videoWidth||src.width,h=src.videoHeight||src.height;c.width=w;c.height=h;c.getContext('2d').drawImage(src,0,0,w,h);try{const lum=new zx.Z.HTMLCanvasElementLuminanceSource(c);const r=zx.reader.decode(new zx.Z.BinaryBitmap(new zx.Z.HybridBinarizer(lum)));return[r.getText()]}catch(e){return[]}};
@@ -587,6 +598,36 @@ let camDet=null,torchOn=false;
 /* varias barras en la misma foto (ej. P/N y S/N de la caja): arma una etiqueta */
 function multiToLabel(codes){const lab=codes.find(c=>parseLabel(c));if(lab)return lab;const pr=codes.find(c=>resolve(c));const rest=codes.filter(c=>c!==pr&&!resolve(c)&&!isGTIN(c));if(pr&&rest.length===1&&isSer())return 'P/N: '+pr+'\nS/N: '+rest[0];return pr||codes[0]}
 $('photo').addEventListener('change',async()=>{const f=$('photo').files[0];if(!f||!camDet)return;try{const img=await createImageBitmap(f);let r=await camDet(img).catch(()=>[]);if(!r.length&&!('BarcodeDetector' in window)){const c=document.createElement('canvas');c.width=img.width;c.height=img.height;c.getContext('2d').drawImage(img,0,0);r=await camDet(c)}if(r.length)onScan(r.length>1?multiToLabel([...new Set(r)]):r[0]);else{beep('warn');toast('No se encontró código en la foto. Acércate y enfoca.')}}catch(e){toast('No se pudo leer la foto')}});
+/* ---------- leer series impresas (OCR con tesseract.js) ---------- */
+let tw=null;
+async function ocrWorker(){if(tw)return tw;
+  if(!window.Tesseract){try{await loadScript('tesseract.min.js')}catch(e){await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesseract.min.js')}}
+  const opt={logger:m=>{if(m.status&&m.progress!=null)$('ocrProg')&&($('ocrProg').textContent=({'loading tesseract core':'Preparando lector','loading language traineddata':'Descargando idioma (solo la primera vez)','initializing api':'Iniciando','recognizing text':'Leyendo'}[m.status]||m.status)+' '+Math.round(m.progress*100)+'%')}};
+  if(location.protocol==='https:'&&document.querySelector('script[src="tesseract.min.js"]'))opt.workerPath=new URL('worker.min.js',location.href).href;
+  tw=await Tesseract.createWorker('eng',1,opt);
+  await tw.setParameters({tessedit_char_whitelist:'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-/:#. '});
+  return tw}
+function ocrCandidates(txt){const T=txt.replace(/[|]/g,'I');const out=[],add=(v,k)=>{v=v.replace(/[^A-Za-z0-9\-]/g,'').toUpperCase();if(v.length>=5&&!out.some(o=>o.v===v))out.push({v,k})};let m;
+  const sn=/(?:S\s?\/?\s?N|SERIAL(?:\s*(?:NO|NUMBER))?|IMEI\s*\d?)\s*[:#.]?\s*([A-Za-z0-9\-]{5,})/gi;while((m=sn.exec(T)))add(m[1],'sn');
+  const pn=/(?:P\s?\/?\s?N|MODEL(?:O)?|MOD\.?|PROD(?:UCT)?\s*NO)\s*[:#.]?\s*([A-Za-z0-9\-#\.\/]{3,})/gi;const pns=[];while((m=pn.exec(T)))pns.push(m[1].toUpperCase());
+  for(const t of T.match(/\b[A-Za-z0-9]{8,22}\b/g)||[])if(/\d/.test(t)&&(/[A-Za-z]/.test(t)||/^\d{15}$/.test(t)||t.length>=10)&&!pns.includes(t.toUpperCase()))add(t,'');
+  return{c:out.slice(0,8),pn:pns[0]||''}}
+async function runOCR(src){
+  show2('warn','Leyendo la etiqueta…','','Mantén el celular quieto. La primera vez tarda más porque descarga el lector.');$('last').querySelector('.m').id='ocrProg';
+  let txt='';try{const w=await ocrWorker();const c=document.createElement('canvas');const W=src.videoWidth||src.width,H=src.videoHeight||src.height,sc=Math.min(1,1800/W);c.width=W*sc;c.height=H*sc;const g=c.getContext('2d');g.filter='grayscale(1) contrast(1.4)';g.drawImage(src,0,0,c.width,c.height);txt=(await w.recognize(c)).data.text||''}catch(e){beep('bad');show2('bad','No se pudo leer el texto','','Necesitas internet la primera vez para descargar el lector. Después funciona sin señal.');return}
+  const {c,pn}=ocrCandidates(txt);
+  if(!c.length){beep('warn');show2('warn','No encontré una serie','','Acércate a la etiqueta, con buena luz y sin reflejos, y prueba otra vez.');return}
+  beep('ok');
+  const ok=await ask('¿Cuál es la serie?',`<p class="mut">Toca la serie correcta. Puedes corregirla antes de guardar.</p><div class="sugs" id="ocrC">${c.map(x=>`<button class="sm${x.k?' pri':''}" type="button" data-oc="${esc(x.v)}">${esc(x.v)}${x.k?' (S/N)':''}</button>`).join('')}</div><label for="ocrV">Serie</label><input id="ocrV" class="mono" value="${esc(c[0].v)}" autocapitalize="characters">${pn?`<label for="ocrP">Modelo / P/N leído</label><input id="ocrP" class="mono" value="${esc(pn)}">`:''}`,[{t:'Cancelar',v:0},{t:'Guardar serie',v:1,c:'pri'}]);
+  if(!ok)return;const v=$('ocrV').value.trim().toUpperCase(),p=$('ocrP')?.value.trim();if(!v)return;
+  lastRead={v:'',t:0};
+  if(S.cfg.mode==='ind'||S.cfg.mode==='can'){await onScan(p||v);return}
+  await onScan(p&&resolve(p)?'P/N: '+p+'\nS/N: '+v:'S/N: '+v);
+}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-oc]');if(b&&$('ocrV'))$('ocrV').value=b.dataset.oc});
+$('ocrBtn').onclick=()=>{$('ocrPhoto').value='';$('ocrPhoto').click()};
+$('ocrPhoto').addEventListener('change',async()=>{const f=$('ocrPhoto').files[0];if(!f)return;try{await runOCR(await createImageBitmap(f))}catch(e){toast('No se pudo abrir la foto')}});
+$('camOcr').onclick=async()=>{const v=$('vid');if(v.readyState<2)return;const c=document.createElement('canvas');c.width=v.videoWidth;c.height=v.videoHeight;c.getContext('2d').drawImage(v,0,0);closeCam();await runOCR(c)};
 function closeCam(){clearInterval(camLoop);camLoop=null;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;$('cam').classList.remove('on');focusScan()}
 $('camClose').onclick=closeCam;
 
@@ -659,16 +700,16 @@ function buildXLSX(){
   const ing=[H(['id_fila','sucursal','almacen','moneda','proveedor','codigo_gemgloo','nombre_producto','cantidad','descuento','p_u_costo','total','series','zonas','observacion','estado_carga','nota_error'])];
   gs.forEach((g,i)=>{const c=costOf(g.pk),hasC=!(c===''||c==null),r=i+2;const obs=[g.pk.startsWith('TMP:')?'NOMBRE MANUAL: verificar en Gemgloo':'',hasC?'':'SIN P/U',g.series.length&&g.series.length!==g.cant?'SERIES INCOMPLETAS':''].filter(Boolean).join(' · ');
     ing.push(['L'+String(i+1).padStart(3,'0'),s.suc,s.alm,s.mon,s.prov,g.cod,g.nom,{n:g.cant,s:4},{n:0},hasC?{n:c}:'',hasC?{f:`H${r}*J${r}-I${r}`,n:g.cant*c}:'',g.series.join(', '),[...g.zonas].join(', '),obs,'PENDIENTE',''])});
-  const det=[H(['n','fecha_hora','zona','codigo_leido','codigo_gemgloo','nombre_producto','marca','serie','cantidad','modo','usuario'])];
-  sc.forEach((r,i)=>det.push([{n:i+1,s:4},fmtDT(r.ts),S.zonas.find(z=>z.id===r.zona)?.nombre||'',r.code,r.cod,r.nom,r.marca,r.serie,{n:r.cant,s:4},({ind:'Individual',raf:'Ráfaga',can:'Cantidad',aut:'Auto'}[r.modo]||r.modo)+(r.auto?' ('+r.auto+')':''),r.user]));
+  const det=[H(['n','fecha_hora','zona','codigo_leido','codigo_gemgloo','nombre_producto','marca','serie','cantidad','modo','usuario','celular'])];
+  sc.forEach((r,i)=>det.push([{n:i+1,s:4},fmtDT(r.ts),S.zonas.find(z=>z.id===r.zona)?.nombre||'',r.code,r.cod,r.nom,r.marca,r.serie,{n:r.cant,s:4},({ind:'Individual',raf:'Ráfaga',can:'Cantidad',aut:'Auto'}[r.modo]||r.modo)+(r.auto?' ('+r.auto+')':''),r.user,r.dev||'']));
   const byP=new Map();for(const g of gs){const p=byP.get(g.pk)||{nom:g.nom,cod:g.cod,cant:0};p.cant+=g.cant;byP.set(g.pk,p)}
   const cos=[H(['codigo_gemgloo','nombre_producto','cantidad_total','p_u_costo','precio_venta_catalogo','total_costo'])];let ri=2;
   for(const [pk,p] of byP){const c=costOf(pk),hasC=!(c===''||c==null),pv=prod(pk)?.precio;cos.push([p.cod,p.nom,{n:p.cant,s:4},hasC?{n:c}:'',pv!=null&&pv!==''?{n:pv}:'',hasC?{f:`C${ri}*D${ri}`,n:p.cant*c}:'']);ri++}
-  const tot=sc.reduce((a,r)=>a+r.cant,0),ev=S.eventos.filter(e=>e.ses===S.cfg.ses);
-  const res=[H(['concepto','valor']),['Sucursal',s.suc],['Almacén',s.alm],['Moneda',s.mon],['Proveedor',s.prov],['Inicio del levantamiento',fmtDT(s.creada)],['Exportado',fmtDT(Date.now())],['Unidades contadas',{n:tot,s:4}],['Líneas de ingreso (una por producto)',{n:gs.length,s:4}],['Productos distintos',{n:byP.size,s:4}],['Unidades con serie',{n:sc.filter(r=>r.serie).length,s:4}],['Series duplicadas bloqueadas',{n:ev.filter(e=>e.tipo==='SERIE_DUPLICADA_BLOQUEADA').length,s:4}],['Líneas sin P/U',{n:gs.filter(g=>costOf(g.pk)===''||costOf(g.pk)==null).length,s:4}],['Productos con nombre escrito a mano',{n:[...byP.keys()].filter(k=>k.startsWith('TMP:')).length,s:4}],['Valor total al costo',{n:gs.reduce((a,g)=>{const c=costOf(g.pk);return a+(c===''||c==null?0:g.cant*c)},0)}],['',''],[{h:'Zona'},{h:'Unidades'},{h:'Estado'}]];
+  const tot=sc.reduce((a,r)=>a+r.cant,0),ev=S.eventos.filter(e=>e.ses===S.cfg.ses),devs=[...new Set(sc.map(r=>r.dev).filter(Boolean))];
+  const res=[H(['concepto','valor']),['Sucursal',s.suc],['Almacén',s.alm],['Moneda',s.mon],['Proveedor',s.prov],['Inicio del levantamiento',fmtDT(s.creada)],['Exportado',fmtDT(Date.now())],['Unidades contadas',{n:tot,s:4}],['Líneas de ingreso (una por producto)',{n:gs.length,s:4}],['Productos distintos',{n:byP.size,s:4}],['Unidades con serie',{n:sc.filter(r=>r.serie).length,s:4}],['Series duplicadas bloqueadas',{n:ev.filter(e=>e.tipo==='SERIE_DUPLICADA_BLOQUEADA').length,s:4}],['Series repetidas entre celulares (no sumadas)',{n:ev.filter(e=>e.tipo==='SERIE_REPETIDA_AL_UNIR').length,s:4}],['Celulares que contaron',{n:Math.max(1,devs.length),s:4}],['Líneas sin P/U',{n:gs.filter(g=>costOf(g.pk)===''||costOf(g.pk)==null).length,s:4}],['Productos con nombre escrito a mano',{n:[...byP.keys()].filter(k=>k.startsWith('TMP:')).length,s:4}],['Valor total al costo',{n:gs.reduce((a,g)=>{const c=costOf(g.pk);return a+(c===''||c==null?0:g.cant*c)},0)}],['',''],[{h:'Zona'},{h:'Unidades'},{h:'Estado'}]];
   for(const z of S.zonas.filter(z=>z.ses===S.cfg.ses))res.push([z.nombre,{n:sc.filter(r=>r.zona===z.id).reduce((a,r)=>a+r.cant,0),s:4},z.cerrada?'Cerrada '+fmtDT(z.cerrada):'ABIERTA']);
   if(ev.length){res.push(['',''],[{h:'Evento'},{h:'Serie'},{h:'Detalle'}]);for(const e of ev)res.push([fmtDT(e.ts)+' '+e.tipo,e.serie,'Zona '+(e.zona||'')+' · ya estaba: '+e.previa])}
-  const sheets=[['INGRESO_GEMGLOO',ing,[9,20,26,9,18,14,48,9,10,11,12,40,20,30,13,24]],['DETALLE_UNIDADES',det,[6,19,16,22,14,48,14,24,9,11,14]],['COSTOS_POR_PRODUCTO',cos,[14,48,13,12,14,13]],['RESUMEN_AUDITORIA',res,[40,26,48]]];
+  const sheets=[['INGRESO_GEMGLOO',ing,[9,20,26,9,18,14,48,9,10,11,12,40,20,30,13,24]],['DETALLE_UNIDADES',det,[6,19,16,22,14,48,14,24,9,11,14,9]],['COSTOS_POR_PRODUCTO',cos,[14,48,13,12,14,13]],['RESUMEN_AUDITORIA',res,[40,26,48]]];
   const files=[['[Content_Types].xml',`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${sheets.map((_,i)=>`<Override PartName="/xl/worksheets/sheet${i+1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}</Types>`],
     ['_rels/.rels','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'],
     ['xl/workbook.xml',`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${sheets.map((s,i)=>`<sheet name="${s[0]}" sheetId="${i+1}" r:id="rId${i+1}"/>`).join('')}</sheets><definedNames>${sheets.map((s,i)=>s[1].length>1?`<definedName name="_xlnm._FilterDatabase" localSheetId="${i}" hidden="1">${s[0]}!$A$1:$${colL(s[1][0].length-1)}$${s[1].length}</definedName>`:'').join('')}</definedNames></workbook>`],
@@ -684,16 +725,31 @@ async function saveFile(name,data){
   try{const a=document.createElement('a');a.href=URL.createObjectURL(data instanceof Blob?data:new Blob([data]));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000);toast('Descargando '+name)}catch(e){toast('No se pudo descargar aquí')}
 }
 $('xlsBtn').onclick=async()=>{if(!sesScans().length){toast('No hay registros para exportar');return}const s=ses();if(!s.suc||!s.alm){if(!await ask('Falta sucursal o almacén','<p>El Excel saldrá sin Sucursal/Almacén y la carga en Gemgloo no podrá verificarlos. ¿Exportar igual?</p>',[{t:'Completar primero',v:0,c:'pri'},{t:'Exportar igual',v:1}]))return}saveFile(fileBase()+'.xlsx',buildXLSX())};
-$('bakBtn').onclick=()=>saveFile(fileBase()+'_respaldo.json',JSON.stringify({v:1,exportado:Date.now(),sesiones:S.sesiones,zonas:S.zonas,scans:S.scans,links:S.links,tmp:S.tmp,costos:S.costos,eventos:S.eventos,catalog:S.catalog}));
-$('bakInBtn').onclick=()=>$('bakIn').click();$('bakInBtn').onkeydown=e=>{if(e.key==='Enter')$('bakIn').click()};
-$('bakIn').addEventListener('change',async()=>{const f=$('bakIn').files[0];if(!f)return;let d;try{d=JSON.parse(await f.text())}catch(e){toast('Respaldo inválido');return}if(!await ask('Restaurar respaldo',`<p>Se combinarán ${d.scans?.length||0} registros y ${d.sesiones?.length||0} levantamientos con lo que ya hay en este teléfono (sin duplicar).</p>`,[{t:'Cancelar',v:0},{t:'Restaurar',v:1,c:'pri'}]))return;
-  const mergeBy=(a,b)=>{const m=new Map(a.map(x=>[x.id,x]));for(const x of b||[])if(!m.has(x.id))m.set(x.id,x);return[...m.values()]};
-  S.sesiones=mergeBy(S.sesiones,d.sesiones);S.zonas=mergeBy(S.zonas,d.zonas);const have=new Set(S.scans.map(r=>r.id));for(const r of d.scans||[])if(!have.has(r.id)){S.scans.push(r);await scanPut(r)}S.scans.sort((a,b)=>a.ts-b.ts);
-  Object.assign(S.links,d.links||{});Object.assign(S.tmp,d.tmp||{});S.costos=Object.assign({},d.costos||{},S.costos);S.eventos=[...S.eventos,...(d.eventos||[]).filter(e=>!S.eventos.some(x=>x.ts===e.ts&&x.serie===e.serie))];if(!S.catalog.length&&d.catalog)S.catalog=d.catalog;
-  for(const k of ['sesiones','zonas','links','tmp','costos','eventos','catalog'])await kvSet(k,S[k]);rebuildIdx();rebuildSeries();render();toast('Respaldo restaurado')});
+$('bakBtn').onclick=async()=>{
+  const name=fileBase()+'_conteo_'+(S.cfg.user||S.cfg.dev||'celular').replace(/[^\w-]+/g,'')+'.json';
+  const data=JSON.stringify({v:2,exportado:Date.now(),dev:S.cfg.dev,user:S.cfg.user,sesiones:S.sesiones,zonas:S.zonas,scans:S.scans,links:S.links,tmp:S.tmp,costos:S.costos,eventos:S.eventos,catalog:S.catalog});
+  try{const f=new File([data],name,{type:'application/json'});if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:'Conteo de inventario',text:'Conteo de '+(ses().suc||'sucursal')});toast('Conteo enviado');return}}catch(e){if(e&&e.name==='AbortError')return}
+  saveFile(name,data)};
+$('bakInBtn').onclick=()=>$('bakIn').click();
+$('bakIn').addEventListener('change',async()=>{const f=$('bakIn').files[0];if(!f)return;let d;try{d=JSON.parse(await f.text())}catch(e){toast('Ese archivo no es un conteo válido');return}
+  const quien=d.user||d.dev||'otro celular';
+  if(!await ask('Unir conteo',`<p>Archivo de <b>${esc(quien)}</b> con <b>${d.scans?.length||0}</b> registros.</p><p class="mut">Se suma a lo de este celular. Las sucursales con el mismo nombre se juntan, los registros repetidos se ignoran y las series que ya contaste aquí no se suman otra vez.</p>`,[{t:'Cancelar',v:0},{t:'Unir',v:1,c:'pri'}]))return;
+  const K=x=>norm(x.suc)+'|'+norm(x.alm),sMap={},zMap={};
+  for(const x of d.sesiones||[]){if(S.sesiones.some(y=>y.id===x.id)){sMap[x.id]=x.id;continue}const m=(x.suc||x.alm)&&S.sesiones.find(y=>K(y)===K(x));if(m)sMap[x.id]=m.id;else{S.sesiones.push({...x,zona:null});sMap[x.id]=x.id}}
+  for(const z of d.zonas||[]){const ses2=sMap[z.ses]||z.ses;if(S.zonas.some(y=>y.id===z.id)){zMap[z.id]=z.id;continue}const m=S.zonas.find(y=>y.ses===ses2&&norm(y.nombre)===norm(z.nombre));if(m)zMap[z.id]=m.id;else{S.zonas.push({...z,ses:ses2});zMap[z.id]=z.id}}
+  const have=new Set(S.scans.map(r=>r.id));let add=0,dup=0,same=0;
+  for(const r0 of d.scans||[]){if(have.has(r0.id)){same++;continue}const r={...r0,ses:sMap[r0.ses]||r0.ses,zona:zMap[r0.zona]||r0.zona,dev:r0.dev||d.dev||''};
+    if(r.serie){const prev=serieIdx.get(norm(r.serie));if(prev){dup++;S.eventos.push({ts:Date.now(),ses:r.ses,tipo:'SERIE_REPETIDA_AL_UNIR',serie:r.serie,zona:S.zonas.find(z=>z.id===r.zona)?.nombre||'',previa:`${quien}: ${fmtDT(r.ts)} · ya estaba en este celular ${fmtDT(prev.ts)} · ${S.zonas.find(z=>z.id===prev.zona)?.nombre||''}`});continue}serieIdx.set(norm(r.serie),r)}
+    S.scans.push(r);await scanPut(r);add++}
+  S.scans.sort((a,b)=>a.ts-b.ts);
+  for(const [k,v] of Object.entries(d.links||{}))if(!(k in S.links))S.links[k]=v;Object.assign(S.tmp,Object.fromEntries(Object.entries(d.tmp||{}).filter(([k])=>!(k in S.tmp))));S.costos=Object.assign({},d.costos||{},S.costos);
+  S.eventos=[...S.eventos,...(d.eventos||[]).filter(e=>!S.eventos.some(x=>x.ts===e.ts&&x.serie===e.serie))].map(e=>({...e,ses:sMap[e.ses]||e.ses}));
+  if(d.catalog?.length){const seen=new Set(S.catalog.map(x=>x.k));S.catalog.push(...d.catalog.filter(x=>!seen.has(x.k)))}
+  for(const k of ['sesiones','zonas','links','tmp','costos','eventos','catalog'])await kvSet(k,S[k]);rebuildIdx();rebuildSeries();render();
+  beep(dup?'warn':'ok');await ask('Conteo unido',`<p><b>${add}</b> registros nuevos agregados de ${esc(quien)}.</p>${same?`<p class="mut">${same} ya estaban (se ignoraron).</p>`:''}${dup?`<p><b>${dup}</b> series ya estaban contadas en este celular y no se sumaron. Quedan anotadas en la hoja RESUMEN_AUDITORIA del Excel.</p>`:''}`,[{t:'Listo',v:1,c:'pri'}]);$('bakIn').value=''});
 
 addEventListener('claude:export',e=>e.detail.setRows('#regs',sesScans().map(r=>({Hora:fmtDT(r.ts),Zona:S.zonas.find(z=>z.id===r.zona)?.nombre||'',Producto:r.nom,Serie:r.serie,Cantidad:r.cant}))));
-window.__inv={S,onScan,buildXLSX,parseXLSX,parseCSV,groups};
+window.__inv={S,onScan,buildXLSX,parseXLSX,parseCSV,groups,ocrCandidates:(...a)=>ocrCandidates(...a)};
 let instEv=null;addEventListener('beforeinstallprompt',e=>{e.preventDefault();instEv=e;$('installBtn').hidden=false});
 $('installBtn').onclick=async()=>{if(!instEv)return;instEv.prompt();try{await instEv.userChoice}catch(e){}instEv=null;$('installBtn').hidden=true};
 try{if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{})}catch(e){}
