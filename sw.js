@@ -1,6 +1,6 @@
 // Guarda la app en el teléfono para que abra sin internet.
 // Sirve desde la caché al instante y actualiza en segundo plano.
-const CACHE = 'inventario-v2';
+const CACHE = 'inventario-v3';
 const SHELL = ['./', 'index.html', 'manifest.json', 'icon-192.png', 'icon-512.png', 'zxing.min.js'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
