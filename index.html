@@ -1,0 +1,600 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Levantamiento de inventario</title>
+<meta name="claude:search" content="Aplicación móvil para contar inventario físico escaneando códigos de barras y series con pistola lectora o cámara. Se trabaja por zonas, bloquea series duplicadas, guarda todo en el teléfono sin internet y exporta un Excel agrupado por producto, listo para cargar como ingreso de productos en un ERP.">
+<meta name="theme-color" content="#1240e0">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0a0d18);--ink:light-dark(#0b0d14,#e8ebf5);--mut:light-dark(#5a6275,#98a0b8);--zone:light-dark(#eef2ff,#141a2e);--line:light-dark(#d5dbec,#262e48);--blue:#1240e0;--ok:#0a8f4a;--bad:#d1221b;--warn:#b86e00}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;line-height:1.1;margin:0}
+button,input,select{font:inherit;color:inherit}
+button{min-height:44px;padding:8px 14px;border-radius:10px;border:1px solid var(--line);background:var(--zone);cursor:pointer;font-weight:600}
+button.pri{background:var(--blue);border-color:var(--blue);color:#fff}
+button.bad{background:var(--bad);border-color:var(--bad);color:#fff}
+button.sm{min-height:36px;padding:4px 10px;font-size:14px}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #6f8cff;outline-offset:2px}
+button:disabled{opacity:.45}
+input,select{min-height:44px;font-size:16px;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);width:100%}
+label{display:block;font-size:13px;color:var(--mut);margin:10px 0 4px}
+header{background:var(--blue);color:#fff;padding:10px 14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+header h1{font-size:18px;flex:1 1 auto}
+header .ctx{font-size:13px;opacity:.9}
+nav{display:flex;overflow-x:auto;border-bottom:1px solid var(--line);background:var(--zone)}
+nav button{border:0;border-radius:0;background:none;flex:1 0 auto;font-weight:500;color:var(--mut);border-bottom:3px solid transparent}
+nav button.on{color:var(--ink);border-bottom-color:var(--blue);font-weight:600}
+main{max-width:1000px;margin:0 auto;padding:14px}
+section{display:none}section.on{display:block}
+.modes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-bottom:10px}
+@media(max-width:420px){.modes{grid-template-columns:repeat(2,minmax(0,1fr))}}
+#last.auto{border-color:var(--warn)}
+.lastact{display:flex;gap:8px;flex-wrap:wrap;margin-top:-4px;margin-bottom:10px}
+#installBtn{background:#fff;color:var(--blue);border:0}
+.modes button.on{background:var(--blue);color:#fff;border-color:var(--blue)}
+.scanrow{display:flex;gap:8px}
+#scan{font-size:20px;font-family:ui-monospace,monospace;flex:1}
+.panel{border:1px solid var(--line);border-radius:14px;padding:12px;margin:10px 0;background:var(--zone)}
+#last{min-height:150px;border-radius:14px;padding:16px;margin:10px 0;background:var(--zone);border:2px solid var(--line);transition:background .15s}
+#last.ok{border-color:var(--ok)}#last.bad{border-color:var(--bad);background:light-dark(#fde8e7,#3a1212)}#last.warn{border-color:var(--warn)}
+#last .t{font-family:"Space Grotesk",sans-serif;font-size:24px;font-weight:600;line-height:1.15}
+#last .s{font-family:ui-monospace,monospace;font-size:18px;margin-top:6px;overflow-wrap:anywhere}
+#last .m{color:var(--mut);font-size:14px;margin-top:6px}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.stat{background:var(--zone);border:1px solid var(--line);border-radius:12px;padding:10px}
+.stat b{display:block;font-family:"Space Grotesk",sans-serif;font-size:30px;line-height:1}
+.stat span{font-size:13px;color:var(--mut)}
+.fixed{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px;border-radius:12px;background:light-dark(#dfe6ff,#18234d);margin-bottom:10px}
+.fixed b{flex:1 1 100%}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:0 12px}
+.list{list-style:none;margin:0;padding:0}
+.list li{display:flex;gap:10px;align-items:center;padding:10px 4px;border-bottom:1px solid var(--line)}
+.list li .g{flex:1}
+.list li small{display:block;color:var(--mut);font-size:13px}
+.mono{font-family:ui-monospace,monospace;overflow-wrap:anywhere}
+.tag{display:inline-block;font-size:12px;padding:1px 8px;border-radius:99px;background:var(--line);margin-left:4px}
+.tag.bad{background:var(--bad);color:#fff}.tag.ok{background:var(--ok);color:#fff}
+.mut{color:var(--mut);font-size:14px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:12px;color:var(--mut);font-weight:600}
+td input{min-height:38px;padding:4px 8px;width:110px}
+#toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:#111;color:#fff;padding:10px 16px;border-radius:10px;font-size:15px;opacity:0;pointer-events:none;transition:opacity .2s;max-width:92vw;z-index:50}
+#toast.on{opacity:1}
+dialog{border:0;border-radius:16px;padding:0;width:min(560px,94vw);max-height:90vh;background:var(--bg);color:var(--ink)}
+dialog::backdrop{background:rgba(5,8,20,.6)}
+dialog .hd{padding:14px 16px;background:var(--blue);color:#fff}
+dialog.alarm .hd{background:var(--bad)}
+dialog .bd{padding:14px 16px;overflow:auto;max-height:60vh}
+dialog .ft{padding:12px 16px;display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;border-top:1px solid var(--line)}
+#cam{position:fixed;inset:0;background:#000;z-index:40;display:none;flex-direction:column}
+#cam.on{display:flex}
+#cam video{flex:1;width:100%;object-fit:cover;min-height:0}
+#cam .bar{display:flex;gap:8px;padding:10px;background:#000;align-items:center}
+#cam .bar span{color:#fff;flex:1;font-size:14px}
+#cam .aim{position:absolute;left:10%;right:10%;top:35%;height:22%;border:3px solid #6f8cff;border-radius:12px;pointer-events:none}
+.qty{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:8px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut)}.stack td:empty{display:none}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header>
+  <h1>Levantamiento de inventario</h1>
+  <div class="ctx" id="ctx">Sin sucursal</div>
+  <button id="installBtn" class="sm" hidden>Instalar app</button>
+</header>
+<nav id="tabs">
+  <button data-v="esc" class="on">Escanear</button>
+  <button data-v="zon">Zonas</button>
+  <button data-v="reg">Registros</button>
+  <button data-v="cos">Costos</button>
+  <button data-v="cat">Catálogo</button>
+  <button data-v="exp">Sucursal y Excel</button>
+</nav>
+<main>
+<section id="v-esc" class="on">
+  <div class="modes" id="modes">
+    <button data-m="aut">Auto (series)</button>
+    <button data-m="raf">Ráfaga</button>
+    <button data-m="ind" class="on">Individual</button>
+    <button data-m="can">Cantidad</button>
+  </div>
+  <p class="mut" id="modeHelp"></p>
+  <div class="fixed" id="fixedBox" hidden>
+    <b id="fixedName"></b>
+    <button class="sm" id="noSerie">+1 sin serie</button>
+    <button class="sm" id="unfix">Soltar</button>
+  </div>
+  <div class="scanrow">
+    <input id="scan" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Escanea o escribe y Enter" aria-label="Código escaneado">
+    <button id="camBtn" class="pri" aria-label="Escanear con cámara">Cámara</button>
+  </div>
+  <div class="row" style="margin-top:8px">
+    <button class="sm" id="findBtn">Buscar producto</button>
+    <button class="sm" id="kbBtn">Teclado: visible</button>
+    <span class="mut" id="zoneNow"></span>
+  </div>
+  <div id="last"><div class="t">Listo para escanear</div><div class="m">Abre una zona, elige el modo y apunta la pistola o la cámara.</div></div>
+  <div class="lastact"><button class="sm" id="undoBtn">Deshacer último</button><button class="sm" id="fixLastBtn">Cambiar producto del último</button></div>
+  <div class="stats">
+    <div class="stat"><b id="stZone">0</b><span>unidades en la zona</span></div>
+    <div class="stat"><b id="stTotal">0</b><span>unidades en total</span></div>
+    <div class="stat"><b id="stProd">0</b><span>productos distintos</span></div>
+  </div>
+  <h3 style="margin:16px 0 4px;font-size:16px">Últimos registros</h3>
+  <ul class="list" id="recent"></ul>
+</section>
+
+<section id="v-zon">
+  <h2 style="font-size:22px">Zonas físicas</h2>
+  <p class="mut">Divide el local en zonas (vitrina 1, estante A, depósito…). Cierra cada zona al terminarla para no contarla dos veces.</p>
+  <div class="row"><input id="zoneName" placeholder="Nombre de la zona, ej. Vitrina 1" style="flex:1"><button class="pri" id="zoneAdd">Abrir zona</button></div>
+  <ul class="list" id="zones"></ul>
+</section>
+
+<section id="v-reg">
+  <h2 style="font-size:22px">Registros de este levantamiento</h2>
+  <input id="regQ" placeholder="Filtrar por producto, serie, zona…" style="margin:10px 0">
+  <p class="mut" id="regInfo"></p>
+  <ul class="list" id="regs"></ul>
+</section>
+
+<section id="v-cos">
+  <h2 style="font-size:22px">Costo P/U por producto</h2>
+  <p class="mut">Después del conteo, pon el P/U (costo) una sola vez por producto. Es el mismo P/U del formulario de Ingreso de Gemgloo. Se rellena solo si el catálogo trae costo.</p>
+  <table class="stack"><thead><tr><th>Producto</th><th>Cant.</th><th>P/U</th><th>Total</th></tr></thead><tbody id="costs"></tbody></table>
+  <p class="mut" id="costSum"></p>
+</section>
+
+<section id="v-cat">
+  <h2 style="font-size:22px">Catálogo de productos</h2>
+  <p class="mut">Opcional. Sin lista igual se trabaja: cada producto nuevo se escribe una vez con su nombre de Gemgloo y queda guardado. Si quieres traer los nombres exactos, en Gemgloo (en la PC) selecciona la tabla de productos o de stock con el mouse, cópiala y pégala aquí. También acepta un CSV o Excel.</p>
+  <div class="panel">
+    <label for="pasteTxt">Pegar tabla copiada de Gemgloo</label>
+    <textarea id="pasteTxt" rows="4" style="width:100%;font:14px ui-monospace,monospace;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:inherit;padding:8px"></textarea>
+    <div class="row" style="margin:8px 0 12px"><button class="pri sm" id="pasteBtn">Importar lo pegado</button></div>
+    <label for="catFile">O subir archivo CSV / Excel</label>
+    <div class="row"><input type="file" id="catFile" accept=".csv,.txt,.xlsx" style="flex:1"></div>
+    <p id="catInfo" class="mut"></p>
+  </div>
+  <label for="catQ">Probar búsqueda</label>
+  <input id="catQ" placeholder="ej. hp 250 g9">
+  <ul class="list" id="catRes"></ul>
+  <div class="panel">
+    <b>Códigos vinculados</b>
+    <p class="mut" id="linkInfo"></p>
+    <div class="row"><button class="sm" id="linkList">Ver vínculos</button><button class="sm" id="linkClear">Borrar todos los vínculos</button></div>
+    <ul class="list" id="links"></ul>
+  </div>
+</section>
+
+<section id="v-exp">
+  <h2 style="font-size:22px">Sucursal, almacén y exportación</h2>
+  <p class="mut">Escribe los nombres exactamente como aparecen en Gemgloo.</p>
+  <div class="grid2">
+    <div><label for="fSuc">Sucursal</label><input id="fSuc" placeholder="Casa Matriz #113"></div>
+    <div><label for="fAlm">Almacén</label><input id="fAlm" placeholder="Almacen Central (Local 113) 2026"></div>
+    <div><label for="fMon">Moneda</label><select id="fMon"><option>Dólar</option><option>Bs.</option></select></div>
+    <div><label for="fProv">Proveedor (opcional)</label><input id="fProv" placeholder="PROVEEDORES VARIOS"></div>
+    <div><label for="fUser">Quién cuenta</label><input id="fUser" placeholder="Nombre"></div>
+    <div><label for="fSound">Sonido y vibración</label><select id="fSound"><option value="1">Activado</option><option value="0">Desactivado</option></select></div>
+  </div>
+  <div class="panel" style="margin-top:16px">
+    <b>Exportar a Excel</b>
+    <p class="mut">Genera un .xlsx con 4 hojas: INGRESO_GEMGLOO (una línea por producto, como el formulario; el Lote lo pone Gemgloo solo), DETALLE_UNIDADES, COSTOS_POR_PRODUCTO y RESUMEN_AUDITORIA. Series y códigos van como texto.</p>
+    <div class="row"><button class="pri" id="xlsBtn">Descargar Excel</button><button id="bakBtn">Respaldo (.json)</button><label class="mut" style="margin:0"><input type="file" id="bakIn" accept=".json" hidden><span role="button" tabindex="0" id="bakInBtn" style="text-decoration:underline;cursor:pointer">Restaurar respaldo</span></label></div>
+    <p class="mut" id="expInfo"></p>
+  </div>
+  <div class="panel">
+    <b>Levantamientos</b>
+    <p class="mut">Cada sucursal es un levantamiento separado. Las series se controlan contra todos.</p>
+    <ul class="list" id="sess"></ul>
+    <button id="sesNew">Nuevo levantamiento</button>
+  </div>
+  <p class="mut" id="storeInfo"></p>
+</section>
+</main>
+
+<div id="cam" aria-modal="true" role="dialog">
+  <video id="vid" playsinline muted></video>
+  <div class="aim"></div>
+  <div class="bar"><span id="camMsg">Apunta al código de barras</span><button id="torchBtn" hidden>Linterna</button><button id="camClose" class="bad">Cerrar</button></div>
+</div>
+<input type="file" id="photo" accept="image/*" capture="environment" hidden>
+<dialog id="dlg"><div class="hd"><h3 id="dlgT"></h3></div><div class="bd" id="dlgB"></div><div class="ft" id="dlgF"></div></dialog>
+<div id="toast" role="status"></div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const norm=s=>String(s??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ').trim();
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+const pad=n=>String(n).padStart(2,'0');
+const fmtT=ts=>{const d=new Date(ts);return pad(d.getHours())+':'+pad(d.getMinutes())};
+const fmtDT=ts=>{const d=new Date(ts);return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+' '+pad(d.getHours())+':'+pad(d.getMinutes())+':'+pad(d.getSeconds())};
+const money=n=>(Math.round((+n||0)*100)/100).toFixed(2);
+
+/* ---------- almacenamiento local (IndexedDB con respaldo en localStorage) ---------- */
+let idb=null,memKV={},memScans={};
+const LS='invg_';
+function openDB(){return new Promise(res=>{try{const r=indexedDB.open('inventario_gemgloo',1);r.onupgradeneeded=()=>{const d=r.result;d.createObjectStore('kv');d.createObjectStore('scans',{keyPath:'id'})};r.onsuccess=()=>res(r.result);r.onerror=()=>res(null)}catch(e){res(null)}})}
+function tx(store,mode,fn){return new Promise((res,rej)=>{const t=idb.transaction(store,mode);const s=t.objectStore(store);const out=fn(s);t.oncomplete=()=>res(out&&out.result);t.onerror=()=>rej(t.error)})}
+async function kvGet(k,def){if(idb){const v=await tx('kv','readonly',s=>s.get(k));return v===undefined?def:v}try{const v=localStorage.getItem(LS+k);return v==null?def:JSON.parse(v)}catch(e){return k in memKV?memKV[k]:def}}
+async function kvSet(k,v){if(idb)return tx('kv','readwrite',s=>s.put(v,k));try{localStorage.setItem(LS+k,JSON.stringify(v))}catch(e){memKV[k]=v}}
+async function scanPut(r){if(idb)return tx('scans','readwrite',s=>s.put(r));memScans[r.id]=r;saveLsScans()}
+async function scanDel(id){if(idb)return tx('scans','readwrite',s=>s.delete(id));delete memScans[id];saveLsScans()}
+async function scanAll(){if(idb)return tx('scans','readonly',s=>s.getAll());try{return JSON.parse(localStorage.getItem(LS+'scans')||'[]')}catch(e){return Object.values(memScans)}}
+function saveLsScans(){try{localStorage.setItem(LS+'scans',JSON.stringify(Object.values(memScans)))}catch(e){}}
+
+/* ---------- estado ---------- */
+const S={cfg:{mode:'ind',sound:'1',kb:'1',user:'',ses:null},sesiones:[],zonas:[],catalog:[],links:{},tmp:{},costos:{},eventos:[],scans:[]};
+let catIdx=new Map(),barIdx=new Map(),serieIdx=new Map(),fixed=null,lastRead={v:'',t:0};
+const ses=()=>S.sesiones.find(s=>s.id===S.cfg.ses);
+const sesScans=()=>S.scans.filter(r=>r.ses===S.cfg.ses);
+const zonaAct=()=>S.zonas.find(z=>z.id===ses()?.zona&&z.ses===S.cfg.ses);
+function prod(k){if(catIdx.get(k)||S.tmp[k])return catIdx.get(k)||S.tmp[k];for(let i=S.scans.length-1;i>=0;i--){const r=S.scans[i];if(r.pk===k)return{k,nom:r.nom,cod:r.cod,marca:r.marca}}return null}
+function rebuildIdx(){catIdx=new Map();barIdx=new Map();for(const p of S.catalog){catIdx.set(p.k,p);if(p.cod)barIdx.set(norm(p.cod),p.k);for(const b of p.barras||[])barIdx.set(norm(b),p.k)}}
+function rebuildSeries(){serieIdx=new Map();for(const r of S.scans)if(r.serie)serieIdx.set(norm(r.serie),r)}
+
+async function load(){
+  idb=await openDB();
+  S.cfg=Object.assign(S.cfg,await kvGet('cfg',{}));
+  for(const k of ['sesiones','zonas','catalog','eventos'])S[k]=await kvGet(k,[]);
+  for(const k of ['links','tmp','costos'])S[k]=await kvGet(k,{});
+  S.scans=(await scanAll()).sort((a,b)=>a.ts-b.ts);
+  if(!idb)for(const r of S.scans)memScans[r.id]=r;
+  if(!S.sesiones.length){const s=newSes();S.cfg.ses=s.id}
+  if(!ses())S.cfg.ses=S.sesiones[S.sesiones.length-1].id;
+  rebuildIdx();rebuildSeries();
+  $('storeInfo').textContent=idb?'Los datos se guardan en este teléfono (IndexedDB) al instante y funcionan sin internet. Haz un respaldo .json al cerrar cada día.':'Aviso: este navegador no permite IndexedDB aquí. Se usa almacenamiento simple; descarga respaldos seguido.';
+}
+function newSes(){const s={id:uid(),creada:Date.now(),suc:'',alm:'',mon:'Dólar',prov:'',zona:null};S.sesiones.push(s);kvSet('sesiones',S.sesiones);return s}
+const saveCfg=()=>kvSet('cfg',S.cfg);
+
+/* ---------- sonido ---------- */
+let actx=null;
+function beep(kind){
+  if(S.cfg.sound!=='1')return;
+  try{actx=actx||new (window.AudioContext||window.webkitAudioContext)();const seq=kind==='ok'?[[1320,.07]]:kind==='warn'?[[660,.12]]:[[220,.18],[0,.06],[220,.18],[0,.06],[220,.25]];let t=actx.currentTime;for(const [f,d] of seq){if(f){const o=actx.createOscillator(),g=actx.createGain();o.type=kind==='bad'?'square':'sine';o.frequency.value=f;g.gain.value=.15;o.connect(g).connect(actx.destination);o.start(t);o.stop(t+d)}t+=d}}catch(e){}
+  try{navigator.vibrate&&navigator.vibrate(kind==='ok'?40:kind==='warn'?[80,40,80]:[300,100,300,100,300])}catch(e){}
+}
+let toastT;function toast(m){const t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('on'),2600)}
+
+/* ---------- diálogo propio ---------- */
+let dlgRes=null;
+function ask(title,body,btns,alarm){return new Promise(res=>{const d=$('dlg');d.className=alarm?'alarm':'';$('dlgT').textContent=title;$('dlgB').innerHTML=body;$('dlgF').innerHTML=btns.map((b,i)=>`<button data-i="${i}" class="${b.c||''}">${esc(b.t)}</button>`).join('');dlgRes=res;$('dlgF').onclick=e=>{const b=e.target.closest('button');if(!b)return;close(btns[+b.dataset.i].v)};if(!d.open)d.showModal();const f=d.querySelector('.bd input');(f||$('dlgF').querySelector('button:last-child')).focus()})}
+function close(v){const d=$('dlg');if(d.open)d.close();const r=dlgRes;dlgRes=null;r&&r(v);setTimeout(focusScan,50)}
+$('dlg').addEventListener('cancel',e=>{e.preventDefault();close(null)});
+
+/* ---------- vistas ---------- */
+let view='esc';
+$('tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(b)show(b.dataset.v)});
+function show(v){view=v;for(const b of $('tabs').children)b.classList.toggle('on',b.dataset.v===v);for(const s of document.querySelectorAll('main>section'))s.classList.toggle('on',s.id==='v-'+v);render();if(v==='esc')focusScan()}
+function focusScan(){if(view==='esc'&&!$('dlg').open&&!$('cam').classList.contains('on'))$('scan').focus({preventScroll:true})}
+
+const HELP={aut:'Auto: escanea las series de productos mezclados. La app reconoce el producto por el inicio de la serie (aprende después de 1 o 2 unidades), por la etiqueta QR o DataMatrix de la caja, o por el código de barras del producto. Si no sabe, te pregunta una sola vez.',ind:'Individual: cada lectura suma 1 unidad del producto (accesorios, consumibles). No pide serie.',raf:'Ráfaga: escanea o busca el producto una vez y luego solo escanea las series de cada unidad. Las series repetidas se bloquean con alarma.',can:'Cantidad: escanea el producto y escribe cuántas unidades hay (cajas cerradas, paquetes).'};
+$('modes').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;S.cfg.mode=b.dataset.m;saveCfg();if(!isSer())setFixed(null);render();focusScan()});
+const isSer=()=>S.cfg.mode==='raf'||S.cfg.mode==='aut';
+$('kbBtn').onclick=()=>{S.cfg.kb=S.cfg.kb==='1'?'0':'1';saveCfg();render();focusScan()};
+
+function render(){
+  const s=ses();
+  $('ctx').textContent=s&&s.suc?`${s.suc} · ${s.alm||'sin almacén'}`:'Configura la sucursal';
+  for(const b of $('modes').children)b.classList.toggle('on',b.dataset.m===S.cfg.mode);
+  $('modeHelp').textContent=HELP[S.cfg.mode];
+  $('scan').setAttribute('inputmode',S.cfg.kb==='1'?'text':'none');
+  $('kbBtn').textContent=S.cfg.kb==='1'?'Teclado: visible':'Teclado: oculto (pistola)';
+  $('fixedBox').hidden=!(isSer()&&fixed);
+  if(fixed)$('fixedName').textContent=(S.cfg.mode==='aut'?'Producto actual: ':'Producto fijado: ')+fixed.nom;
+  const z=zonaAct(),sc=sesScans();
+  $('zoneNow').innerHTML=z?`Zona activa: <b>${esc(z.nombre)}</b>`:'<span style="color:var(--bad)">Sin zona abierta</span>';
+  $('stZone').textContent=z?sc.filter(r=>r.zona===z.id).reduce((a,r)=>a+r.cant,0):0;
+  $('stTotal').textContent=sc.reduce((a,r)=>a+r.cant,0);
+  $('stProd').textContent=new Set(sc.map(r=>r.pk)).size;
+  $('recent').innerHTML=sc.slice(-8).reverse().map(rowHTML).join('');
+  if(view==='zon')renderZones();
+  if(view==='reg')renderRegs();
+  if(view==='cos')renderCosts();
+  if(view==='cat')renderCat();
+  if(view==='exp')renderExp();
+}
+function rowHTML(r){const z=S.zonas.find(x=>x.id===r.zona);return `<li><div class="g"><b>${esc(r.nom)}</b>${r.pk.startsWith('TMP:')?'<span class="tag">nombre manual</span>':''}<small>${r.serie?'Serie <span class="mono">'+esc(r.serie)+'</span> · ':''}${r.cant} u. · ${esc(z?.nombre||'')} · ${fmtT(r.ts)}</small></div><button class="sm" data-del="${esc(r.id)}" aria-label="Borrar registro">Borrar</button></li>`}
+document.addEventListener('click',async e=>{const b=e.target.closest('[data-del]');if(!b)return;const r=S.scans.find(x=>x.id===b.dataset.del);if(!r)return;const ok=await ask('¿Borrar este registro?',`<p>${esc(r.nom)}${r.serie?'<br>Serie <span class="mono">'+esc(r.serie)+'</span>':''}<br>${r.cant} unidad(es)</p>`,[{t:'Cancelar',v:0},{t:'Borrar',v:1,c:'bad'}]);if(!ok)return;S.scans=S.scans.filter(x=>x.id!==r.id);await scanDel(r.id);rebuildSeries();render();toast('Registro borrado')});
+
+/* ---------- zonas ---------- */
+function renderZones(){const zs=S.zonas.filter(z=>z.ses===S.cfg.ses),sc=sesScans(),act=ses()?.zona;
+  $('zones').innerHTML=zs.length?zs.map(z=>{const n=sc.filter(r=>r.zona===z.id).reduce((a,r)=>a+r.cant,0);return `<li><div class="g"><b>${esc(z.nombre)}</b>${z.id===act?'<span class="tag ok">activa</span>':''}${z.cerrada?'<span class="tag">cerrada</span>':''}<small>${n} unidades · abierta ${fmtT(z.creada)}${z.cerrada?' · cerrada '+fmtT(z.cerrada):''}</small></div>${z.cerrada?`<button class="sm" data-zr="${z.id}">Reabrir</button>`:`${z.id!==act?`<button class="sm" data-za="${z.id}">Activar</button>`:''}<button class="sm" data-zc="${z.id}">Cerrar</button>`}</li>`}).join(''):'<li class="mut">Todavía no hay zonas. Abre la primera arriba.</li>'}
+$('zoneAdd').onclick=addZone;$('zoneName').addEventListener('keydown',e=>{if(e.key==='Enter')addZone()});
+async function addZone(){const n=$('zoneName').value.trim()||('Zona '+(S.zonas.filter(z=>z.ses===S.cfg.ses).length+1));const z={id:uid(),ses:S.cfg.ses,nombre:n,creada:Date.now(),cerrada:0};S.zonas.push(z);ses().zona=z.id;await kvSet('zonas',S.zonas);await kvSet('sesiones',S.sesiones);$('zoneName').value='';toast('Zona "'+n+'" abierta y activa');render()}
+$('zones').addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;const id=b.dataset.za||b.dataset.zc||b.dataset.zr,z=S.zonas.find(x=>x.id===id);if(!z)return;
+  if(b.dataset.za){ses().zona=id}
+  if(b.dataset.zc){const n=sesScans().filter(r=>r.zona===id).reduce((a,r)=>a+r.cant,0);if(!await ask('Cerrar zona',`<p>¿Terminaste <b>${esc(z.nombre)}</b> con <b>${n}</b> unidades? Una zona cerrada ya no acepta lecturas. Pega un sticker en las cajas contadas.</p>`,[{t:'Cancelar',v:0},{t:'Cerrar zona',v:1,c:'pri'}]))return;z.cerrada=Date.now();if(ses().zona===id)ses().zona=null}
+  if(b.dataset.zr){if(!await ask('Reabrir zona',`<p>¿Reabrir <b>${esc(z.nombre)}</b>? Úsalo solo si falta algo; cuidado con contar dos veces.</p>`,[{t:'Cancelar',v:0},{t:'Reabrir',v:1,c:'pri'}]))return;z.cerrada=0;ses().zona=id}
+  await kvSet('zonas',S.zonas);await kvSet('sesiones',S.sesiones);render()});
+
+/* ---------- búsqueda y vínculo de códigos ---------- */
+function search(q,lim=30){const t=norm(q).split(' ').filter(Boolean);if(!t.length)return[];const out=[];for(const p of [...S.catalog,...Object.values(S.tmp)]){const h=p._h||(p._h=norm([p.nom,p.cod,p.marca,p.cat,...(p.barras||[])].join(' ')));if(t.every(x=>h.includes(x))){out.push(p);if(out.length>=lim)break}}return out}
+function resolve(code){const n=norm(code);const k=S.links[n]||barIdx.get(n);if(k&&prod(k))return prod(k);const m=n.match(/^(?:cod\.?)?(\d+)$/);if(m&&barIdx.get(m[1]))return prod(barIdx.get(m[1]));return null}
+function pickProduct(code,pre,msg){return new Promise(async res=>{
+  const body=`${msg?`<p>${msg}</p>`:code?`<p>El código <b class="mono">${esc(code)}</b> no está en el catálogo. Búscalo entre los productos ya usados o escribe su nombre; la app recordará este código.</p>`:'<p>Busca el producto por nombre, marca o código.</p>'}
+  <input id="pkQ" placeholder="Escribe parte del nombre" autocomplete="off"><ul class="list" id="pkR"></ul>
+  <details style="margin-top:10px" ${S.catalog.length?'':'open'}><summary>Escribir el nombre del producto</summary><p class="mut">Escríbelo igual que en Gemgloo (copia el nombre o el código /Cod.). Se usa para todas las unidades iguales.</p><label for="pkN">Nombre como en Gemgloo</label><input id="pkN"><label for="pkM">Marca (opcional)</label><input id="pkM"><button class="sm pri" id="pkC" style="margin-top:8px">Usar este nombre</button></details>`;
+  let done=false;const fin=p=>{if(done)return;done=true;close(null);res(p)};
+  ask(msg?'¿Qué producto es?':code?'Código nuevo':'Buscar producto',body,[{t:'Cancelar',v:null}]).then(()=>fin(null));
+  const draw=()=>{const r=search($('pkQ').value,40);$('pkR').innerHTML=r.map(p=>`<li><div class="g"><b>${esc(p.nom)}</b><small>${esc([p.cod&&'Cód. '+p.cod,p.marca,p.cat].filter(Boolean).join(' · '))}</small></div><button class="sm pri" data-k="${esc(p.k)}">Elegir</button></li>`).join('')||($('pkQ').value?'<li class="mut">Sin resultados</li>':'')};
+  $('pkQ').addEventListener('input',draw);
+  $('pkR').addEventListener('click',e=>{const b=e.target.closest('[data-k]');if(b)fin(prod(b.dataset.k))});
+  $('pkC').addEventListener('click',()=>{const nom=$('pkN').value.trim();if(!nom){toast('Escribe el nombre');return}const k='TMP:'+norm(nom);const cm=nom.match(/\/?\s*cod\.?\s*([\w-]+)\s*$/i);S.tmp[k]={k,nom,cod:cm?cm[1]:'',marca:$('pkM').value.trim(),tmp:1};kvSet('tmp',S.tmp);fin(S.tmp[k])});
+  if(pre&&pre.length){$('pkR').innerHTML=pre.map(p=>`<li><div class="g"><b>${esc(p.nom)}</b><small>Sugerido por la serie</small></div><button class="sm pri" data-k="${esc(p.k)}">Elegir</button></li>`).join('')}
+  else if(!S.catalog.length&&!Object.keys(S.tmp).length)$('pkR').innerHTML='<li class="mut">Todavía no hay productos guardados. Escribe el nombre abajo; la próxima vez aparecerá en la búsqueda.</li>';
+})}
+async function identify(code){let p=resolve(code);if(p)return p;beep('warn');p=await pickProduct(code);if(p){S.links[norm(code)]=p.k;await kvSet('links',S.links)}return p}
+
+/* ---------- lectura ---------- */
+$('scan').addEventListener('keydown',e=>{if(e.key==='Enter'||e.key==='Tab'){e.preventDefault();const v=$('scan').value;$('scan').value='';onScan(v)}});
+document.addEventListener('keydown',e=>{if(view==='esc'&&!$('dlg').open&&document.activeElement===document.body&&e.key.length===1){$('scan').focus()}});
+$('findBtn').onclick=async()=>{const p=await pickProduct(null);if(!p)return;if(isSer()){setFixed(p);return}if(S.cfg.mode==='can'){await askQty(p,'');return}await addUnit(p,{code:''})};
+$('unfix').onclick=()=>{setFixed(null);focusScan()};
+$('noSerie').onclick=()=>{if(fixed)addUnit(fixed,{code:''});focusScan()};
+function setFixed(p){fixed=p;if(p){show2('ok',p.nom,'','Producto fijado. Ahora escanea la serie de cada unidad.');beep('ok')}render()}
+function show2(cls,t,s,m){const l=$('last');l.className=cls;l.innerHTML=`<div class="t">${esc(t)}</div>${s?`<div class="s">${esc(s)}</div>`:''}<div class="m">${esc(m)}</div>`}
+
+let busy=false;
+/* etiquetas QR / DataMatrix / GS1 / texto "S/N: ... P/N: ..." */
+function parseLabel(raw){
+  const s=String(raw||'');const out={codes:[],serie:''};
+  let g=s.replace(/^\][A-Za-z]\d/,'');
+  if(/\x1d/.test(g)||/^01\d{14}/.test(g)||/^\(01\)/.test(g)){
+    g=g.replace(/\((\d{2,4})\)/g,'\x1d$1').replace(/^\x1d/,'');
+    const FIX={'00':18,'01':14,'02':14,'11':6,'13':6,'15':6,'17':6,'20':2};let i=0,guard=0;
+    while(i<g.length&&guard++<20){let ai=g.substr(i,2),val;
+      if(ai in FIX){val=g.substr(i+2,FIX[ai]);i+=2+FIX[ai];if(g[i]==='\x1d')i++}
+      else{if(/^24[01]$/.test(g.substr(i,3))){ai=g.substr(i,3);i+=3}else i+=2;const e=g.indexOf('\x1d',i);val=g.slice(i,e<0?undefined:e);i=e<0?g.length:e+1}
+      if(ai==='01'||ai==='02')out.codes.push(val,val.replace(/^0+/,''));else if(ai==='240'||ai==='241')out.codes.push(val);else if(ai==='21')out.serie=val}
+    if(out.serie)return out;
+  }
+  if(!/^\s*(S\/?N|SN|SERIAL|IMEI)\b/i.test(s)&&!/[\n\r;|,]|\s(S\/?N|SN|IMEI)\b/i.test(s))return null;
+  const sn=s.match(/(?:\bS\/?N|\bSERIAL(?:\s*(?:NO|NUMBER|N[º°o]))?|\bSN|\bIMEI\d?)\s*[:#=.]?\s*([A-Za-z0-9\-]{5,})/i);
+  if(!sn)return null;out.serie=sn[1];
+  const re=/(?:\bP\/?N|\bPN|\bMODELO?|\bMOD|\bMPN|\bSKU|\bEAN|\bUPC|\bGTIN)\s*[:#=.]?\s*([A-Za-z0-9#\-\.\/]{3,})/ig;let m;
+  while((m=re.exec(s)))out.codes.push(m[1]);
+  return out;
+}
+function isGTIN(v){if(!/^\d{8}$|^\d{12,14}$/.test(v))return false;const d=v.split('').map(Number),c=d.pop();let sum=0;d.reverse().forEach((x,i)=>sum+=x*(i%2?1:3));return(10-sum%10)%10===c}
+/* aprende el producto por el inicio de la serie */
+function prefixGuess(v){const n=norm(v);if(n.length<6)return null;const best=new Map();
+  for(const r of S.scans){if(!r.serie)continue;const s=norm(r.serie);if(s===n||Math.abs(s.length-n.length)>1)continue;let i=0;while(i<s.length&&i<n.length&&s[i]===n[i])i++;const b=best.get(r.pk)||{pk:r.pk,cp:0,hits:0};if(i>b.cp){b.cp=i;b.hits=1}else if(i===b.cp)b.hits++;best.set(r.pk,b)}
+  const arr=[...best.values()].sort((a,b)=>b.cp-a.cp||b.hits-a.hits);const min=Math.max(5,Math.ceil(n.length*0.6));
+  const cpOf=k=>best.get(k)?.cp||0;
+  if(!arr.length||arr[0].cp<min)return{p:null,cpOf};
+  const tied=arr.filter(x=>x.cp===arr[0].cp);
+  return{p:tied.length===1?prod(arr[0].pk):null,cands:tied.map(x=>prod(x.pk)).filter(Boolean),cp:arr[0].cp,cpOf};
+}
+async function onScan(raw){
+  const lab=parseLabel(raw);
+  const v=String(raw||'').replace(/[\x00-\x1f]/g,' ').trim();if(!v||busy)return;
+  const now=Date.now();if(v===lastRead.v&&now-lastRead.t<800){toast('Lectura doble ignorada');return}lastRead={v,t:now};
+  const z=zonaAct();
+  if(!z){beep('bad');show2('bad','No hay zona abierta',v,'Abre una zona en la pestaña Zonas antes de escanear.');return}
+  busy=true;
+  try{
+    if(S.cfg.mode==='ind'){const p=await identify(lab?.codes[0]||v);if(p)await addUnit(p,{code:v,serie:lab?.serie||''})}
+    else if(S.cfg.mode==='can'){const p=await identify(lab?.codes[0]||v);if(p)await askQty(p,v)}
+    else if(lab){await scanLabel(lab)}
+    else if(S.cfg.mode==='raf'){
+      if(!fixed){const p=await identify(v);if(p)setFixed(p)}
+      else{
+        const p2=resolve(v);
+        if(p2&&p2.k===fixed.k){beep('warn');show2('warn',fixed.nom,v,'Ese es el código del producto, no la serie. Escanea la serie de la unidad.')}
+        else if(p2){setFixed(p2);toast('Producto cambiado')}
+        else{const g=prefixGuess(v);if(g&&g.p&&g.p.k!==fixed.k&&g.cp>=g.cpOf(fixed.k)+2)toast('Ojo: esta serie se parece a las de '+g.p.nom);await addSerie(fixed,v)}
+      }
+    }
+    else await scanAuto(v);
+  }finally{busy=false;focusScan()}
+}
+async function scanLabel(lab){
+  let p=null;for(const c of lab.codes){p=resolve(c);if(p)break}
+  if(!p&&lab.codes.length){beep('warn');p=await pickProduct(lab.codes[0],null,`Etiqueta con serie <b class="mono">${esc(lab.serie)}</b> y código <b class="mono">${esc(lab.codes[0])}</b>. ¿Qué producto es? La próxima vez lo reconoceré solo.`);if(!p)return;for(const c of lab.codes)S.links[norm(c)]=p.k;await kvSet('links',S.links)}
+  if(!p){if(S.cfg.mode==='aut')return scanAuto(lab.serie);if(!fixed){toast('Primero escanea o busca el producto');return}p=fixed}
+  fixed=p;await addSerie(p,lab.serie,'etiqueta');
+}
+async function scanAuto(v){
+  let p=resolve(v);
+  if(!p&&isGTIN(v))p=await identify(v);
+  if(p){if(fixed&&p.k===fixed.k){beep('warn');show2('warn',p.nom,v,'Ese es el código del producto. Ahora escanea las series.')}else setFixed(p);return}
+  const g=prefixGuess(v);
+  if(g&&g.p&&(!fixed||g.p.k===fixed.k||g.cp>=g.cpOf(fixed.k)+2)){fixed=g.p;await addSerie(g.p,v,fixed&&g.p.k!==fixed.k?'prefijo':'prefijo');return}
+  if(fixed){const cf=g?g.cpOf(fixed.k):0,known=S.scans.filter(r=>r.pk===fixed.k&&r.serie).length;if(known<2||cf>=3||norm(v).length<6){await addSerie(fixed,v);return}}
+  beep('warn');
+  const cands=[...(fixed?[fixed]:[]),...(g?.cands||[]).filter(c=>!fixed||c.k!==fixed.k)];
+  const np=await pickProduct(null,cands,`${fixed?'Esta serie no se parece a las de '+esc(fixed.nom)+'. ':''}Serie nueva <b class="mono">${esc(v)}</b>. ¿De qué producto es? Después de 1 o 2 unidades reconoceré solo las series parecidas.`);
+  if(!np)return;fixed=np;await addSerie(np,v);
+}
+async function addSerie(p,serie,auto){
+  serie=String(serie).trim();
+  const prev=serieIdx.get(norm(serie));
+  if(prev){
+    beep('bad');const z=S.zonas.find(x=>x.id===prev.zona),s=S.sesiones.find(x=>x.id===prev.ses);
+    S.eventos.push({ts:Date.now(),ses:S.cfg.ses,tipo:'SERIE_DUPLICADA_BLOQUEADA',serie,zona:zonaAct()?.nombre,previa:`${fmtDT(prev.ts)} · ${z?.nombre||''} · ${s?.suc||''}`});kvSet('eventos',S.eventos);
+    show2('bad','SERIE DUPLICADA: no se registró',serie,`Ya fue escaneada ${fmtDT(prev.ts)} en ${z?.nombre||'?'} (${prev.nom}).`);
+    await ask('Serie repetida',`<p>La serie <b class="mono">${esc(serie)}</b> ya está registrada.</p><p>Producto: <b>${esc(prev.nom)}</b><br>Zona: <b>${esc(z?.nombre||'?')}</b><br>Hora: <b>${fmtDT(prev.ts)}</b>${s&&s.id!==S.cfg.ses?'<br>Levantamiento: <b>'+esc(s.suc||'otro')+'</b>':''}</p><p>No se sumó. Revisa si la caja ya fue contada.</p>`,[{t:'Entendido',v:1,c:'bad'}],true);
+    return;
+  }
+  await addUnit(p,{code:serie,serie,auto});
+}
+async function askQty(p,code){
+  const body=`<p><b>${esc(p.nom)}</b></p><label for="qN">Cantidad</label><input id="qN" type="number" inputmode="numeric" min="1" step="1" value="1"><div class="qty">${[1,2,5,10,12,20,24,50].map(n=>`<button class="sm" data-q="${n}">${n}</button>`).join('')}</div>`;
+  const pr=ask('¿Cuántas unidades?',body,[{t:'Cancelar',v:0},{t:'Agregar',v:1,c:'pri'}]);
+  $('qN').select();$('dlgB').querySelector('.qty').onclick=e=>{const b=e.target.closest('[data-q]');if(b)$('qN').value=b.dataset.q};
+  $('qN').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('dlgF').querySelector('.pri').click()}});
+  const ok=await pr;if(!ok)return;
+  const qty=Math.floor(+$('qN').value);
+  if(!(qty>0)){toast('Cantidad inválida');return}
+  await addUnit(p,{code,cant:qty});
+}
+async function addUnit(p,o){
+  const z=zonaAct();if(!z){beep('bad');show2('bad','No hay zona abierta','','Abre una zona primero.');return}
+  const r={id:uid(),ses:S.cfg.ses,zona:z.id,ts:Date.now(),code:o.code||'',pk:p.k,cod:p.cod||'',nom:p.nom,marca:p.marca||'',serie:o.serie||'',cant:o.cant||1,modo:S.cfg.mode,auto:o.auto||'',user:S.cfg.user||''};
+  S.scans.push(r);if(r.serie)serieIdx.set(norm(r.serie),r);await scanPut(r);beep('ok');
+  const tot=sesScans().filter(x=>x.pk===p.k).reduce((a,x)=>a+x.cant,0);
+  show2(r.auto?'ok auto':'ok',p.nom,r.serie?'Serie '+r.serie:'+'+r.cant+' unidad'+(r.cant>1?'es':''),(r.auto==='prefijo'?'Reconocido por la serie. Si no es, toca "Cambiar producto del último". ':r.auto==='etiqueta'?'Leído de la etiqueta. ':'')+`Llevas ${tot} de este producto · ${z.nombre} · ${fmtT(r.ts)}`);
+  render();
+}
+
+/* ---------- deshacer / corregir ---------- */
+const lastMine=()=>{const sc=sesScans();return sc[sc.length-1]};
+$('undoBtn').onclick=async()=>{const r=lastMine();if(!r){toast('Nada que deshacer');return}S.scans=S.scans.filter(x=>x.id!==r.id);await scanDel(r.id);rebuildSeries();show2('warn','Deshecho: '+r.nom,r.serie?'Serie '+r.serie:r.cant+' u.','Se quitó el último registro.');render();focusScan()};
+$('fixLastBtn').onclick=async()=>{const r=lastMine();if(!r){toast('No hay registros');return}const p=await pickProduct(null,null,`Último registro: <b>${esc(r.nom)}</b>${r.serie?' · serie <span class="mono">'+esc(r.serie)+'</span>':''}. ¿Cuál es el producto correcto?`);if(!p)return;Object.assign(r,{pk:p.k,nom:p.nom,cod:p.cod||'',marca:p.marca||'',auto:r.auto?r.auto+' corregido':''});await scanPut(r);if(isSer())fixed=p;rebuildSeries();show2('ok',p.nom,r.serie?'Serie '+r.serie:'','Corregido. La app aprende de esta corrección.');render()};
+
+/* ---------- cámara ---------- */
+let stream=null,camLoop=null,zx=null;
+async function getDetector(){
+  if('BarcodeDetector' in window){try{const f=await BarcodeDetector.getSupportedFormats();const d=new BarcodeDetector(f.length?{formats:f}:undefined);return async src=>(await d.detect(src)).map(b=>b.rawValue)}catch(e){}}
+  if(!zx){await new Promise((res,rej)=>{const s=document.createElement('script');s.src='zxing.min.js';s.onload=res;s.onerror=()=>{const t=document.createElement('script');t.src='https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js';t.onload=res;t.onerror=rej;document.head.appendChild(t)};document.head.appendChild(s)});const Z=window.ZXing;const hints=new Map();hints.set(Z.DecodeHintType.TRY_HARDER,true);zx={Z,reader:new Z.MultiFormatReader()};zx.reader.setHints(hints)}
+  return async src=>{const c=document.createElement('canvas');const w=src.videoWidth||src.width,h=src.videoHeight||src.height;c.width=w;c.height=h;c.getContext('2d').drawImage(src,0,0,w,h);try{const lum=new zx.Z.HTMLCanvasElementLuminanceSource(c);const r=zx.reader.decode(new zx.Z.BinaryBitmap(new zx.Z.HybridBinarizer(lum)));return[r.getText()]}catch(e){return[]}};
+}
+$('camBtn').onclick=async()=>{
+  let det;try{det=await getDetector()}catch(e){toast('No se pudo cargar el lector de cámara (sin internet). Usa la pistola.');return}
+  try{
+    stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:1280}},audio:false});
+  }catch(e){stream=null}
+  if(!stream){camDet=det;$('photo').value='';$('photo').click();return}
+  const v=$('vid');v.srcObject=stream;await v.play();$('cam').classList.add('on');$('camMsg').textContent='Apunta al código de barras';
+  let pause=0;
+  camLoop=setInterval(async()=>{if(Date.now()<pause||v.readyState<2||busy||$('dlg').open)return;let r=[];try{r=await det(v)}catch(e){}if(r.length){pause=Date.now()+1300;r=[...new Set(r)];$('camMsg').textContent='Leído: '+r.join(' + ');await onScan(r.length>1?multiToLabel(r):r[0]);if(S.cfg.mode==='can')closeCam()}},250);
+  try{const tr=stream.getVideoTracks()[0];torchOn=false;$('torchBtn').hidden=!(tr.getCapabilities&&tr.getCapabilities().torch);$('torchBtn').onclick=async()=>{torchOn=!torchOn;try{await tr.applyConstraints({advanced:[{torch:torchOn}]})}catch(e){toast('Linterna no disponible')}}}catch(e){}
+};
+let camDet=null,torchOn=false;
+/* varias barras en la misma foto (ej. P/N y S/N de la caja): arma una etiqueta */
+function multiToLabel(codes){const lab=codes.find(c=>parseLabel(c));if(lab)return lab;const pr=codes.find(c=>resolve(c));const rest=codes.filter(c=>c!==pr&&!resolve(c)&&!isGTIN(c));if(pr&&rest.length===1&&isSer())return 'P/N: '+pr+'\nS/N: '+rest[0];return pr||codes[0]}
+$('photo').addEventListener('change',async()=>{const f=$('photo').files[0];if(!f||!camDet)return;try{const img=await createImageBitmap(f);let r=await camDet(img).catch(()=>[]);if(!r.length&&!('BarcodeDetector' in window)){const c=document.createElement('canvas');c.width=img.width;c.height=img.height;c.getContext('2d').drawImage(img,0,0);r=await camDet(c)}if(r.length)onScan(r.length>1?multiToLabel([...new Set(r)]):r[0]);else{beep('warn');toast('No se encontró código en la foto. Acércate y enfoca.')}}catch(e){toast('No se pudo leer la foto')}});
+function closeCam(){clearInterval(camLoop);camLoop=null;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;$('cam').classList.remove('on');focusScan()}
+$('camClose').onclick=closeCam;
+
+/* ---------- registros ---------- */
+function renderRegs(){const q=norm($('regQ').value);const all=sesScans().slice().reverse();const f=q?all.filter(r=>norm([r.nom,r.serie,r.code,S.zonas.find(z=>z.id===r.zona)?.nombre].join(' ')).includes(q)):all;$('regInfo').textContent=`${f.length} registros${f.length>300?' (mostrando 300)':''}`;$('regs').innerHTML=f.slice(0,300).map(rowHTML).join('')}
+$('regQ').addEventListener('input',renderRegs);
+
+/* ---------- agrupación para Gemgloo ---------- */
+function groups(){const m=new Map();for(const r of sesScans()){const key=r.pk;let g=m.get(key);if(!g){g={pk:r.pk,nom:r.nom,cod:r.cod,marca:r.marca,cant:0,series:[],zonas:new Set()};m.set(key,g)}g.cant+=r.cant;if(r.serie)g.series.push(r.serie);g.zonas.add(S.zonas.find(z=>z.id===r.zona)?.nombre||'')}return[...m.values()].sort((a,b)=>a.nom.localeCompare(b.nom))}
+const costOf=pk=>pk in S.costos?S.costos[pk]:(prod(pk)?.costo??'');
+function renderCosts(){const gs=groups();let tot=0,miss=0;$('costs').innerHTML=gs.map(g=>{const c=costOf(g.pk);if(c===''||c==null)miss++;else tot+=g.cant*c;return `<tr><td><b>${esc(g.nom)}</b>${g.pk.startsWith('TMP:')?'<span class="tag">nombre manual</span>':''}</td><td>${g.cant}</td><td><input type="number" inputmode="decimal" step="0.01" min="0" data-pk="${esc(g.pk)}" value="${c===''||c==null?'':c}" aria-label="P/U"></td><td>${c===''||c==null?'—':money(g.cant*c)}</td></tr>`}).join('')||'<tr><td colspan="4" class="mut">Todavía no hay registros.</td></tr>';$('costSum').textContent=gs.length?`Total valorizado: ${money(tot)} ${ses()?.mon||''}${miss?` · ${miss} producto(s) sin P/U`:''}`:''}
+$('costs').addEventListener('change',e=>{const i=e.target.closest('[data-pk]');if(!i)return;const v=i.value.trim();if(v==='')delete S.costos[i.dataset.pk];else S.costos[i.dataset.pk]=Math.max(0,+v);kvSet('costos',S.costos);renderCosts()});
+
+/* ---------- catálogo: importador CSV / XLSX ---------- */
+function parseCSV(t){t=t.replace(/^\uFEFF/,'');const first=t.split(/\r?\n/)[0]||'';const d=[';','\t',','].map(c=>[c,first.split(c).length]).sort((a,b)=>b[1]-a[1])[0][0];const rows=[];let row=[],f='',q=false;for(let i=0;i<t.length;i++){const c=t[i];if(q){if(c==='"'){if(t[i+1]==='"'){f+='"';i++}else q=false}else f+=c}else if(c==='"'&&f==='')q=true;else if(c===d){row.push(f);f=''}else if(c==='\n'||c==='\r'){if(c==='\r'&&t[i+1]==='\n')i++;row.push(f);rows.push(row);row=[];f=''}else f+=c}if(f||row.length){row.push(f);rows.push(row)}return rows.filter(r=>r.some(x=>x.trim()))}
+async function unzip(buf){const dv=new DataView(buf),u8=new Uint8Array(buf);let e=buf.byteLength-22;while(e>=0&&dv.getUint32(e,true)!==0x06054b50)e--;if(e<0)throw new Error('zip');const n=dv.getUint16(e+10,true);let p=dv.getUint32(e+16,true);const out={};const td=new TextDecoder();for(let i=0;i<n;i++){const meth=dv.getUint16(p+10,true),cs=dv.getUint32(p+20,true),nl=dv.getUint16(p+28,true),xl=dv.getUint16(p+30,true),cl=dv.getUint16(p+32,true),lo=dv.getUint32(p+42,true);const name=td.decode(u8.subarray(p+46,p+46+nl));p+=46+nl+xl+cl;const ds=lo+30+dv.getUint16(lo+26,true)+dv.getUint16(lo+28,true);const raw=u8.slice(ds,ds+cs);out[name]=async()=>{if(meth===0)return td.decode(raw);const s=new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'));return await new Response(s).text()}}return out}
+async function parseXLSX(buf){const z=await unzip(buf);const P=x=>new DOMParser().parseFromString(x,'application/xml');let ss=[];if(z['xl/sharedStrings.xml']){const d=P(await z['xl/sharedStrings.xml']());ss=[...d.getElementsByTagName('si')].map(si=>[...si.getElementsByTagName('t')].map(t=>t.textContent).join(''))}
+  let sheet=Object.keys(z).filter(k=>/^xl\/worksheets\/sheet\d+\.xml$/.test(k)).sort((a,b)=>parseInt(a.match(/\d+/))-parseInt(b.match(/\d+/)))[0];if(!sheet)throw new Error('hoja');const d=P(await z[sheet]());const rows=[];
+  for(const r of d.getElementsByTagName('row')){const row=[];let ci=0;for(const c of r.getElementsByTagName('c')){const ref=c.getAttribute('r');if(ref){const L=ref.replace(/\d+/g,'');ci=0;for(const ch of L)ci=ci*26+ch.charCodeAt(0)-64;ci--}const t=c.getAttribute('t');let v='';if(t==='s')v=ss[+(c.getElementsByTagName('v')[0]?.textContent)]??'';else if(t==='inlineStr')v=[...c.getElementsByTagName('t')].map(x=>x.textContent).join('');else v=c.getElementsByTagName('v')[0]?.textContent??'';row[ci]=v;ci++}rows.push([...row].map(x=>x??''))}
+  return rows.filter(r=>r.some(x=>String(x).trim()))}
+const FIELDS=[['nom','Nombre del producto',/nombre|producto|descrip|detalle|item|articulo/],['cod','Código Gemgloo',/^cod|codigo|^id$|sku|interno/],['barras','Código de barras',/barra|ean|upc|barcode|gtin/],['marca','Marca',/marca|brand|fabricante/],['cat','Categoría / tipo',/categ|tipo|linea|familia|grupo/],['costo','Costo P/U',/costo|cost|compra|p\/u/],['precio','Precio de venta',/precio|venta|pvp|price/]];
+$('catFile').addEventListener('change',async()=>{const f=$('catFile').files[0];if(!f)return;let rows;try{rows=/\.xlsx$/i.test(f.name)?await parseXLSX(await f.arrayBuffer()):parseCSV(await f.text())}catch(e){toast('No pude leer el archivo. Prueba guardarlo como CSV.');return}
+  importRows(rows,f.name)});
+$('pasteBtn').onclick=()=>{const t=$('pasteTxt').value;if(!t.trim()){toast('Pega primero la tabla');return}importRows(parseCSV(t),'lista pegada')};
+async function importRows(rows,fname){const f={name:fname};
+  if(rows.length<2){toast('No hay filas');return}
+  let hi=0;for(let i=0;i<Math.min(10,rows.length);i++){if(rows[i].filter(x=>String(x).trim()).length>=2){hi=i;break}}
+  const head=rows[hi].map(h=>String(h).trim()),data=rows.slice(hi+1);const used=new Set();const map={};
+  for(const [k,,re] of FIELDS){const i=head.findIndex((h,j)=>!used.has(j)&&re.test(norm(h)));if(i>=0){map[k]=i;used.add(i)}}
+  if(map.nom==null)map.nom=head.findIndex((h,j)=>!used.has(j));
+  const opts=i=>`<option value="-1">(ninguna)</option>`+head.map((h,j)=>`<option value="${j}"${i===j?' selected':''}>${esc(h||'Columna '+(j+1))}</option>`).join('');
+  const prev=data.slice(0,3).map(r=>'<li class="mono" style="font-size:13px">'+esc(r.join(' | '))+'</li>').join('');
+  const ok=await ask('Importar catálogo',`<p>${data.length} filas en <b>${esc(f.name)}</b>. Revisa qué columna es cada dato:</p>${FIELDS.map(([k,l])=>`<label for="m_${k}">${l}</label><select id="m_${k}">${opts(map[k]??-1)}</select>`).join('')}<p class="mut" style="margin-top:12px">Primeras filas:</p><ul class="list">${prev}</ul><p class="mut">Se suma a lo que ya tienes; si un producto ya existe, se actualiza. Los códigos vinculados se conservan.</p>`,[{t:'Cancelar',v:0},{t:'Importar',v:1,c:'pri'}]);
+  const sel={};for(const [k] of FIELDS){const el=document.getElementById('m_'+k);sel[k]=el?+el.value:-1}
+  if(!ok)return;
+  if(sel.nom<0){toast('Falta la columna de nombre');return}
+  const cat=[],seen=new Set();const num=x=>{const s=String(x).replace(/[^\d.,-]/g,'');if(!s)return null;const v=+(s.includes(',')&&!s.includes('.')?s.replace(',','.'):s.replace(/,/g,''));return isFinite(v)?v:null};
+  for(const r of data){const g=k=>sel[k]>=0?String(r[sel[k]]??'').trim():'';const nom=g('nom');if(!nom)continue;let cod=g('cod');if(!cod){const m=nom.match(/\/?\s*cod\.?\s*([\w-]+)\s*$/i);if(m)cod=m[1]}const k=cod?'C:'+norm(cod):'N:'+norm(nom);if(seen.has(k))continue;seen.add(k);cat.push({k,nom,cod,marca:g('marca'),cat:g('cat'),barras:g('barras')?g('barras').split(/[\s,;|]+/).filter(Boolean):[],costo:num(g('costo')),precio:num(g('precio'))})}
+  S.catalog=[...cat,...S.catalog.filter(o=>!seen.has(o.k))];rebuildIdx();await kvSet('catalog',S.catalog);await kvSet('catMeta',{file:f.name,ts:Date.now()});toast(cat.length+' productos importados');$('catFile').value='';$('pasteTxt').value='';renderCat()}
+async function renderCat(){const m=await kvGet('catMeta',null);$('catInfo').textContent=S.catalog.length?`${S.catalog.length} productos en el catálogo${m?' · '+m.file+' · '+fmtDT(m.ts):''}. ${S.catalog.filter(p=>p.barras.length).length} con código de barras.`:'Sin lista importada. Puedes trabajar igual: cada producto nuevo se escribe una vez y queda guardado.';$('linkInfo').textContent=`${Object.keys(S.links).length} códigos escaneados vinculados a productos · ${Object.keys(S.tmp).length} productos escritos a mano.`;const q=$('catQ').value;$('catRes').innerHTML=q?search(q,20).map(p=>`<li><div class="g"><b>${esc(p.nom)}</b><small>${esc([p.cod&&'Cód. '+p.cod,p.marca,p.cat,p.costo!=null&&p.costo!==''&&p.costo!==undefined?'Costo '+p.costo:''].filter(Boolean).join(' · '))}</small></div></li>`).join('')||'<li class="mut">Sin resultados</li>':''}
+$('catQ').addEventListener('input',renderCat);
+$('linkList').onclick=()=>{const e=Object.entries(S.links);$('links').innerHTML=e.length?e.map(([c,k])=>`<li><div class="g"><span class="mono">${esc(c)}</span><small>${esc(prod(k)?.nom||k)}</small></div><button class="sm" data-ul="${esc(c)}">Quitar</button></li>`).join(''):'<li class="mut">Sin vínculos</li>'};
+$('links').addEventListener('click',e=>{const b=e.target.closest('[data-ul]');if(!b)return;delete S.links[b.dataset.ul];kvSet('links',S.links);$('linkList').click();renderCat()});
+$('linkClear').onclick=async()=>{if(!await ask('Borrar vínculos','<p>Se olvidarán todos los códigos escaneados que vinculaste a productos. Los registros ya hechos no cambian.</p>',[{t:'Cancelar',v:0},{t:'Borrar',v:1,c:'bad'}]))return;S.links={};kvSet('links',S.links);$('links').innerHTML='';renderCat()};
+
+/* ---------- sucursal / sesiones ---------- */
+const F={fSuc:'suc',fAlm:'alm',fMon:'mon',fProv:'prov'};
+function renderExp(){const s=ses();for(const [id,k] of Object.entries(F))if(document.activeElement!==$(id))$(id).value=s[k]||($(id).tagName==='SELECT'?'Dólar':'');$('fUser').value=S.cfg.user||'';$('fSound').value=S.cfg.sound;
+  $('sess').innerHTML=S.sesiones.slice().reverse().map(x=>{const sc=S.scans.filter(r=>r.ses===x.id);return `<li><div class="g"><b>${esc(x.suc||'Sin sucursal')}</b>${x.id===S.cfg.ses?'<span class="tag ok">actual</span>':''}<small>${esc(x.alm||'')} · ${sc.reduce((a,r)=>a+r.cant,0)} unidades · ${fmtDT(x.creada).slice(0,10)}</small></div>${x.id!==S.cfg.ses?`<button class="sm" data-ss="${x.id}">Abrir</button>`:''}</li>`}).join('');
+  const g=groups();$('expInfo').textContent=g.length?`${g.length} líneas de ingreso · ${sesScans().reduce((a,r)=>a+r.cant,0)} unidades · ${g.filter(x=>costOf(x.pk)===''||costOf(x.pk)==null).length} sin P/U · ${g.filter(x=>x.pk.startsWith('TMP:')).length} con nombre manual`:'Sin registros todavía.'}
+for(const [id,k] of Object.entries(F))$(id).addEventListener('input',()=>{ses()[k]=$(id).value.trim();kvSet('sesiones',S.sesiones);$('ctx').textContent=ses().suc?`${ses().suc} · ${ses().alm||'sin almacén'}`:'Configura la sucursal'});
+$('fUser').addEventListener('input',()=>{S.cfg.user=$('fUser').value.trim();saveCfg()});
+$('fSound').addEventListener('change',()=>{S.cfg.sound=$('fSound').value;saveCfg()});
+$('sess').addEventListener('click',e=>{const b=e.target.closest('[data-ss]');if(!b)return;S.cfg.ses=b.dataset.ss;setFixed(null);saveCfg();render()});
+$('sesNew').onclick=async()=>{if(!await ask('Nuevo levantamiento','<p>Empieza un conteo nuevo para otra sucursal o almacén. El actual queda guardado y lo puedes abrir y exportar después.</p>',[{t:'Cancelar',v:0},{t:'Crear',v:1,c:'pri'}]))return;const s=newSes();s.mon=ses()?.mon||'Dólar';S.cfg.ses=s.id;setFixed(null);saveCfg();kvSet('sesiones',S.sesiones);render();toast('Escribe la sucursal y el almacén')};
+
+/* ---------- exportar .xlsx (escritor propio, sin librerías) ---------- */
+const CRC=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
+const crc32=u=>{let c=0xFFFFFFFF;for(let i=0;i<u.length;i++)c=CRC[(c^u[i])&255]^(c>>>8);return(c^0xFFFFFFFF)>>>0};
+function zip(files){const te=new TextEncoder(),parts=[],cen=[];let off=0;for(const [name,str] of files){const nb=te.encode(name),db=te.encode(str),c=crc32(db);const h=new DataView(new ArrayBuffer(30));h.setUint32(0,0x04034b50,true);h.setUint16(4,20,true);h.setUint16(6,0x0800,true);h.setUint32(14,c,true);h.setUint32(18,db.length,true);h.setUint32(22,db.length,true);h.setUint16(26,nb.length,true);parts.push(new Uint8Array(h.buffer),nb,db);const ch=new DataView(new ArrayBuffer(46));ch.setUint32(0,0x02014b50,true);ch.setUint16(4,20,true);ch.setUint16(6,20,true);ch.setUint16(8,0x0800,true);ch.setUint32(16,c,true);ch.setUint32(20,db.length,true);ch.setUint32(24,db.length,true);ch.setUint16(28,nb.length,true);ch.setUint32(42,off,true);cen.push(new Uint8Array(ch.buffer),nb);off+=30+nb.length+db.length}
+  const cs=cen.reduce((a,b)=>a+b.length,0);const e=new DataView(new ArrayBuffer(22));e.setUint32(0,0x06054b50,true);e.setUint16(8,files.length,true);e.setUint16(10,files.length,true);e.setUint32(12,cs,true);e.setUint32(16,off,true);return new Blob([...parts,...cen,new Uint8Array(e.buffer)],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})}
+const xe=s=>String(s??'').replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g,'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const colL=i=>{let s='';i++;while(i){const m=(i-1)%26;s=String.fromCharCode(65+m)+s;i=Math.floor((i-1)/26)}return s};
+/* celda: string -> texto forzado (estilo @); {n} número; {f,n} fórmula; {h} encabezado */
+function sheetXML(rows,widths){let x='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>'+widths.map((w,i)=>`<col min="${i+1}" max="${i+1}" width="${w}" customWidth="1"/>`).join('')+'</cols><sheetData>';
+  rows.forEach((r,ri)=>{x+=`<row r="${ri+1}">`;r.forEach((v,ci)=>{const ref=colL(ci)+(ri+1);if(v==null||v==='')return;if(typeof v==='object'&&v.h!=null)x+=`<c r="${ref}" t="inlineStr" s="2"><is><t>${xe(v.h)}</t></is></c>`;else if(typeof v==='object'&&v.f)x+=`<c r="${ref}" s="3"><f>${xe(v.f)}</f><v>${+v.n||0}</v></c>`;else if(typeof v==='object')x+=`<c r="${ref}" s="${v.s||3}"><v>${+v.n||0}</v></c>`;else x+=`<c r="${ref}" t="inlineStr" s="1"><is><t xml:space="preserve">${xe(v)}</t></is></c>`});x+='</row>'});
+  return x+'</sheetData>'+(rows.length>1?`<autoFilter ref="A1:${colL(rows[0].length-1)}${rows.length}"/>`:'')+'</worksheet>'}
+function buildXLSX(){
+  const s=ses(),sc=sesScans(),gs=groups(),H=a=>a.map(h=>({h}));
+  const ing=[H(['id_fila','sucursal','almacen','moneda','proveedor','codigo_gemgloo','nombre_producto','cantidad','descuento','p_u_costo','total','series','zonas','observacion','estado_carga','nota_error'])];
+  gs.forEach((g,i)=>{const c=costOf(g.pk),hasC=!(c===''||c==null),r=i+2;const obs=[g.pk.startsWith('TMP:')?'NOMBRE MANUAL: verificar en Gemgloo':'',hasC?'':'SIN P/U',g.series.length&&g.series.length!==g.cant?'SERIES INCOMPLETAS':''].filter(Boolean).join(' · ');
+    ing.push(['L'+String(i+1).padStart(3,'0'),s.suc,s.alm,s.mon,s.prov,g.cod,g.nom,{n:g.cant,s:4},{n:0},hasC?{n:c}:'',hasC?{f:`H${r}*J${r}-I${r}`,n:g.cant*c}:'',g.series.join(', '),[...g.zonas].join(', '),obs,'PENDIENTE',''])});
+  const det=[H(['n','fecha_hora','zona','codigo_leido','codigo_gemgloo','nombre_producto','marca','serie','cantidad','modo','usuario'])];
+  sc.forEach((r,i)=>det.push([{n:i+1,s:4},fmtDT(r.ts),S.zonas.find(z=>z.id===r.zona)?.nombre||'',r.code,r.cod,r.nom,r.marca,r.serie,{n:r.cant,s:4},({ind:'Individual',raf:'Ráfaga',can:'Cantidad',aut:'Auto'}[r.modo]||r.modo)+(r.auto?' ('+r.auto+')':''),r.user]));
+  const byP=new Map();for(const g of gs){const p=byP.get(g.pk)||{nom:g.nom,cod:g.cod,cant:0};p.cant+=g.cant;byP.set(g.pk,p)}
+  const cos=[H(['codigo_gemgloo','nombre_producto','cantidad_total','p_u_costo','precio_venta_catalogo','total_costo'])];let ri=2;
+  for(const [pk,p] of byP){const c=costOf(pk),hasC=!(c===''||c==null),pv=prod(pk)?.precio;cos.push([p.cod,p.nom,{n:p.cant,s:4},hasC?{n:c}:'',pv!=null&&pv!==''?{n:pv}:'',hasC?{f:`C${ri}*D${ri}`,n:p.cant*c}:'']);ri++}
+  const tot=sc.reduce((a,r)=>a+r.cant,0),ev=S.eventos.filter(e=>e.ses===S.cfg.ses);
+  const res=[H(['concepto','valor']),['Sucursal',s.suc],['Almacén',s.alm],['Moneda',s.mon],['Proveedor',s.prov],['Inicio del levantamiento',fmtDT(s.creada)],['Exportado',fmtDT(Date.now())],['Unidades contadas',{n:tot,s:4}],['Líneas de ingreso (una por producto)',{n:gs.length,s:4}],['Productos distintos',{n:byP.size,s:4}],['Unidades con serie',{n:sc.filter(r=>r.serie).length,s:4}],['Series duplicadas bloqueadas',{n:ev.filter(e=>e.tipo==='SERIE_DUPLICADA_BLOQUEADA').length,s:4}],['Líneas sin P/U',{n:gs.filter(g=>costOf(g.pk)===''||costOf(g.pk)==null).length,s:4}],['Productos con nombre escrito a mano',{n:[...byP.keys()].filter(k=>k.startsWith('TMP:')).length,s:4}],['Valor total al costo',{n:gs.reduce((a,g)=>{const c=costOf(g.pk);return a+(c===''||c==null?0:g.cant*c)},0)}],['',''],[{h:'Zona'},{h:'Unidades'},{h:'Estado'}]];
+  for(const z of S.zonas.filter(z=>z.ses===S.cfg.ses))res.push([z.nombre,{n:sc.filter(r=>r.zona===z.id).reduce((a,r)=>a+r.cant,0),s:4},z.cerrada?'Cerrada '+fmtDT(z.cerrada):'ABIERTA']);
+  if(ev.length){res.push(['',''],[{h:'Evento'},{h:'Serie'},{h:'Detalle'}]);for(const e of ev)res.push([fmtDT(e.ts)+' '+e.tipo,e.serie,'Zona '+(e.zona||'')+' · ya estaba: '+e.previa])}
+  const sheets=[['INGRESO_GEMGLOO',ing,[9,20,26,9,18,14,48,9,10,11,12,40,20,30,13,24]],['DETALLE_UNIDADES',det,[6,19,16,22,14,48,14,24,9,11,14]],['COSTOS_POR_PRODUCTO',cos,[14,48,13,12,14,13]],['RESUMEN_AUDITORIA',res,[40,26,48]]];
+  const files=[['[Content_Types].xml',`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${sheets.map((_,i)=>`<Override PartName="/xl/worksheets/sheet${i+1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}</Types>`],
+    ['_rels/.rels','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'],
+    ['xl/workbook.xml',`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${sheets.map((s,i)=>`<sheet name="${s[0]}" sheetId="${i+1}" r:id="rId${i+1}"/>`).join('')}</sheets><definedNames>${sheets.map((s,i)=>s[1].length>1?`<definedName name="_xlnm._FilterDatabase" localSheetId="${i}" hidden="1">${s[0]}!$A$1:$${colL(s[1][0].length-1)}$${s[1].length}</definedName>`:'').join('')}</definedNames></workbook>`],
+    ['xl/_rels/workbook.xml.rels',`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets.map((_,i)=>`<Relationship Id="rId${i+1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i+1}.xml"/>`).join('')}<Relationship Id="rId${sheets.length+1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`],
+    ['xl/styles.xml','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0.00"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF1240E0"/></patternFill></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="5"><xf/><xf numFmtId="49" applyNumberFormat="1"/><xf numFmtId="49" fontId="1" fillId="2" applyFont="1" applyFill="1" applyNumberFormat="1"/><xf numFmtId="164" applyNumberFormat="1"/><xf numFmtId="1" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>'],
+    ...sheets.map((s,i)=>['xl/worksheets/sheet'+(i+1)+'.xml',sheetXML(s[1],s[2])])];
+  return zip(files);
+}
+const fileBase=()=>('Inventario_'+(ses().suc||'sucursal')+'_'+fmtDT(Date.now()).slice(0,10)).replace(/[^\w\-#. ]+/g,'').replace(/\s+/g,'_');
+let dl=null;window.claude?.use?.('downloads')?.then(d=>dl=d).catch(()=>{});
+async function saveFile(name,data){
+  if(dl){try{await dl.save({filename:name,data});toast('Archivo guardado');return}catch(e){if(e&&e.code==='declined'){toast('Descarga cancelada');return}if(e&&e.code==='host_unavailable'){toast('Esta app no puede guardar archivos. Ábrela en el navegador.');return}}}
+  try{const a=document.createElement('a');a.href=URL.createObjectURL(data instanceof Blob?data:new Blob([data]));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000);toast('Descargando '+name)}catch(e){toast('No se pudo descargar aquí')}
+}
+$('xlsBtn').onclick=async()=>{if(!sesScans().length){toast('No hay registros para exportar');return}const s=ses();if(!s.suc||!s.alm){if(!await ask('Falta sucursal o almacén','<p>El Excel saldrá sin Sucursal/Almacén y la carga en Gemgloo no podrá verificarlos. ¿Exportar igual?</p>',[{t:'Completar primero',v:0,c:'pri'},{t:'Exportar igual',v:1}]))return}saveFile(fileBase()+'.xlsx',buildXLSX())};
+$('bakBtn').onclick=()=>saveFile(fileBase()+'_respaldo.json',JSON.stringify({v:1,exportado:Date.now(),sesiones:S.sesiones,zonas:S.zonas,scans:S.scans,links:S.links,tmp:S.tmp,costos:S.costos,eventos:S.eventos,catalog:S.catalog}));
+$('bakInBtn').onclick=()=>$('bakIn').click();$('bakInBtn').onkeydown=e=>{if(e.key==='Enter')$('bakIn').click()};
+$('bakIn').addEventListener('change',async()=>{const f=$('bakIn').files[0];if(!f)return;let d;try{d=JSON.parse(await f.text())}catch(e){toast('Respaldo inválido');return}if(!await ask('Restaurar respaldo',`<p>Se combinarán ${d.scans?.length||0} registros y ${d.sesiones?.length||0} levantamientos con lo que ya hay en este teléfono (sin duplicar).</p>`,[{t:'Cancelar',v:0},{t:'Restaurar',v:1,c:'pri'}]))return;
+  const mergeBy=(a,b)=>{const m=new Map(a.map(x=>[x.id,x]));for(const x of b||[])if(!m.has(x.id))m.set(x.id,x);return[...m.values()]};
+  S.sesiones=mergeBy(S.sesiones,d.sesiones);S.zonas=mergeBy(S.zonas,d.zonas);const have=new Set(S.scans.map(r=>r.id));for(const r of d.scans||[])if(!have.has(r.id)){S.scans.push(r);await scanPut(r)}S.scans.sort((a,b)=>a.ts-b.ts);
+  Object.assign(S.links,d.links||{});Object.assign(S.tmp,d.tmp||{});S.costos=Object.assign({},d.costos||{},S.costos);S.eventos=[...S.eventos,...(d.eventos||[]).filter(e=>!S.eventos.some(x=>x.ts===e.ts&&x.serie===e.serie))];if(!S.catalog.length&&d.catalog)S.catalog=d.catalog;
+  for(const k of ['sesiones','zonas','links','tmp','costos','eventos','catalog'])await kvSet(k,S[k]);rebuildIdx();rebuildSeries();render();toast('Respaldo restaurado')});
+
+addEventListener('claude:export',e=>e.detail.setRows('#regs',sesScans().map(r=>({Hora:fmtDT(r.ts),Zona:S.zonas.find(z=>z.id===r.zona)?.nombre||'',Producto:r.nom,Serie:r.serie,Cantidad:r.cant}))));
+window.__inv={S,onScan,buildXLSX,parseXLSX,parseCSV,groups};
+let instEv=null;addEventListener('beforeinstallprompt',e=>{e.preventDefault();instEv=e;$('installBtn').hidden=false});
+$('installBtn').onclick=async()=>{if(!instEv)return;instEv.prompt();try{await instEv.userChoice}catch(e){}instEv=null;$('installBtn').hidden=true};
+try{if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{})}catch(e){}
+try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
+load().then(()=>{render();focusScan()});
+}
+</script>
+</body>
+</html>
